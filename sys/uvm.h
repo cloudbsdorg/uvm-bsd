@@ -45,6 +45,7 @@
 #include "core/uvm_core_device.h"
 
 #include "nvidia_uvm_ioctl.h"
+#include "uvm_compat.h"
 #include "nvidia_uvm_rm.h"
 #include "uvm_hal_methods.h"
 #include "uvm_pte.h"

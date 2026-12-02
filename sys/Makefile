@@ -5,13 +5,16 @@
 # Build against the kernel source the running kernel was built from:
 #   make SYSDIR=/path/to/sys
 # The module links against nvidia.ko's exported nvUvmInterface* symbols
-# (nvidia-gb10-freebsd, branch agent/uvm-phase0 or later) and the
-# Linuxulator (linux64elf on arm64, linux on amd64) plus linux_common.
+# (nvidia-gb10-freebsd, branch agent/uvm-phase0 or later).  It needs no
+# Linuxulator and imports nothing from linux* or LinuxKPI: the Linux ioctl
+# bridge is the optional module linux/nvidia-uvm-linux.ko (Track #2363).
 
 KMOD=	nvidia-uvm
 SRCS=	uvm_main.c uvm_ioctl.c uvm_va_space.c uvm_gpu.c uvm_channel.c uvm_backend_nvidia.c \
 	uvm_page_tree.c uvm_faults.c uvm_mmap.c \
 	uvm_core_range.c uvm_core_group.c uvm_core_device.c
+# the one symbol a compatibility provider (sys/linux/nvidia-uvm-linux.ko) imports; every other symbol stays local
+EXPORT_SYMS=	uvm_cdev_is_ours
 SRCS+=	bus_if.h device_if.h vnode_if.h opt_global.h
 
 CFLAGS+=	-I${.CURDIR} -I${.CURDIR}/core

@@ -685,6 +685,48 @@ else
 	[ ! -f "$manifest" ] || show "$manifest"
 fi
 
+# The Linux bridge is opt-in (WITH_LINUX=1, Track #2363): the default install above wrote no bridge file; with the switch
+# the module and its manual page are installed, recorded in the manifest and removed by deinstall; a missing bridge
+# refuses the whole install and writes nothing.
+[ ! -e "$dest/boot/modules/nvidia-uvm-linux.ko" ] && [ ! -e "$dest/usr/local/share/man/man4/nvidia-uvm-linux.4" ] &&
+    ! grep -q 'nvidia-uvm-linux' "$manifest" && ok "the default install writes no Linux bridge" || bad "the default install wrote the Linux bridge"
+lfake=$T/fake-linux.ko
+printf '%s\n' 'fake linux bridge' > "$lfake"
+ldest=$T/withlinux
+mkdir -- "$ldest"
+(cd "$REPO" && UVM_TEST_HOOKS=1 MK_LKO="$lfake" make install YES=1 WITH_LINUX=1 DESTDIR="$ldest" MK_KO="$fake") > "$T/withlinux.out" 2>&1
+r=$?
+lmanifest=$ldest/var/db/uvm-bsd/installed.manifest
+lsha=$(sha256 -q "$ldest/boot/modules/nvidia-uvm-linux.ko" 2> /dev/null)
+if [ "$r" -eq 0 ] && [ "$lsha" = "$(sha256 -q "$lfake")" ] && [ -f "$ldest/usr/local/share/man/man4/nvidia-uvm-linux.4" ] &&
+    [ -f "$ldest/boot/modules/nvidia-uvm.ko" ] &&
+    [ "$(stat -f '%Lp' "$ldest/boot/modules/nvidia-uvm-linux.ko")" = 555 ] &&
+    [ "$(awk '$1 == "/boot/modules/nvidia-uvm-linux.ko" { print $4 }' "$lmanifest")" = "$lsha" ] &&
+    awk '$1 == "/usr/local/share/man/man4/nvidia-uvm-linux.4" { found = 1 } END { exit !found }' "$lmanifest"; then
+	ok "WITH_LINUX=1 installs the bridge and its manual page and records them"
+else
+	bad "WITH_LINUX=1 did not install the bridge (exit $r)"
+	show "$T/withlinux.out"
+fi
+(cd "$REPO" && make deinstall YES=1 DESTDIR="$ldest") > "$T/withlinux-deinstall.out" 2>&1
+if [ ! -e "$ldest/boot/modules/nvidia-uvm-linux.ko" ] && [ ! -e "$ldest/boot/modules/nvidia-uvm.ko" ] &&
+    [ ! -e "$ldest/usr/local/share/man/man4/nvidia-uvm-linux.4" ]; then
+	ok "deinstall removes the bridge with the rest"
+else
+	bad "deinstall left the bridge"
+	show "$T/withlinux-deinstall.out"
+fi
+nodest=$T/withlinux-missing
+mkdir -- "$nodest"
+(cd "$REPO" && UVM_TEST_HOOKS=1 MK_LKO="$T/no-such.ko" make install YES=1 WITH_LINUX=1 DESTDIR="$nodest" MK_KO="$fake") > "$T/withlinux-missing.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ -z "$(find "$nodest" -type f)" ]; then
+	ok "WITH_LINUX=1 with no bridge module refuses and installs nothing"
+else
+	bad "WITH_LINUX=1 with a missing bridge installed or exited $r"
+	show "$T/withlinux-missing.out"
+fi
+
 # Environment DESTDIR must stage rather than silently selecting a live install.
 # Dry-run first so a regression is red without risking the host's live tree.
 env_dest=$T/environment

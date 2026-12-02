@@ -264,7 +264,8 @@ stage_files() {
 }
 
 allowed_path() {
-	[ "$1" = /boot/modules/nvidia-uvm.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm.4" ]
+	[ "$1" = /boot/modules/nvidia-uvm.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm.4" ] ||
+	    [ "$1" = /boot/modules/nvidia-uvm-linux.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm-linux.4" ]
 }
 
 manifest_prefix() {
@@ -376,7 +377,7 @@ run_kldxref() {
 	return 0
 }
 
-# install_stage DESTDIR PREFIX user|root KO MAN: validate all destinations
+# install_stage DESTDIR PREFIX user|root KO MAN [LINUX_KO LINUX_MAN]: validate all destinations
 # before copying either payload, write pending records, then replace atomically.
 install_stage() {
 	_d=$1
@@ -384,6 +385,9 @@ install_stage() {
 	_mode=$3
 	_ko_source=$4
 	_man_source=$5
+	_lko_source=${6:-}	# the optional Linux bridge (WITH_LINUX=1): module and manual page, or both empty
+	_lman_source=${7:-}
+	_nfiles=2
 	_manifest=$_d$STATEDIR/installed.manifest
 	[ "$_mode" != root ] || [ "$(id -u)" = 0 ] || die "the root install step was not entered through as_root"
 	check_dest_owner "$_mode"
@@ -414,8 +418,13 @@ $_newdirs"
 	mkdir_p755 "$_s$_pfx/share/man/man4"
 	copy_source "$_ko_source" "$_s/boot/modules/nvidia-uvm.ko" 555 "$_w/input-ko"
 	copy_source "$_man_source" "$_s$_pfx/share/man/man4/nvidia-uvm.4" 444 "$_w/input-man"
+	if [ -n "$_lko_source" ]; then
+		copy_source "$_lko_source" "$_s/boot/modules/nvidia-uvm-linux.ko" 555 "$_w/input-lko"
+		copy_source "$_lman_source" "$_s$_pfx/share/man/man4/nvidia-uvm-linux.4" 444 "$_w/input-lman"
+		_nfiles=4
+	fi
 	stage_files "$_s" > "$_w/list"
-	[ "$(wc -l < "$_w/list" | tr -d ' ')" = 2 ] || die "the private stage does not contain exactly two files"
+	[ "$(wc -l < "$_w/list" | tr -d ' ')" = "$_nfiles" ] || die "the private stage does not contain exactly $_nfiles files"
 
 	_prev=$_w/prev
 	: > "$_prev"
@@ -495,17 +504,32 @@ do_install() {
 	else
 		(cd "$repo/sys" && /usr/bin/make SYSDIR="$SYSDIR") || die "install: building nvidia-uvm.ko failed"
 	fi
+	# the optional bridge builds on its own: a planted native module (MK_KO) must not suppress it
+	if [ "$(id -u)" != 0 ] && [ "${MK_WITH_LINUX:-0}" = 1 ] && ! { test_hooks_enabled && [ -n "${MK_LKO:-}" ]; }; then
+		(cd "$repo/sys/linux" && /usr/bin/make SYSDIR="$SYSDIR") || die "install: building nvidia-uvm-linux.ko failed"
+	fi
+	_lko=
+	_lman=
+	_lsay=
+	if [ "${MK_WITH_LINUX:-0}" = 1 ]; then
+		_lsay=", nvidia-uvm-linux.ko"
+		_lko=$repo/sys/linux/nvidia-uvm-linux.ko
+		if test_hooks_enabled && [ -n "${MK_LKO:-}" ]; then _lko=$MK_LKO; fi
+		_lman=$repo/man/nvidia-uvm-linux.4
+		[ -f "$_lko" ] && [ ! -L "$_lko" ] || die "install: $_lko is not a regular file (WITH_LINUX=1 needs the bridge built)"
+		[ -f "$_lman" ] && [ ! -L "$_lman" ] || die "install: $_lman is not a regular file"
+	fi
 	[ -f "$_ko" ] && [ ! -L "$_ko" ] || die "install: $_ko is not a regular file"
 	_man=$repo/man/nvidia-uvm.4
 	[ -f "$_man" ] && [ ! -L "$_man" ] || die "install: $_man is not a regular file"
 	if [ -n "$DESTDIR" ] && [ "$(id -u)" != 0 ]; then
-		ask "Install nvidia-uvm.ko and its man page into $DESTDIR (owned by $(id -un))?" || die "install: nothing installed"
+		ask "Install nvidia-uvm.ko$_lsay and its man page into $DESTDIR (owned by $(id -un))?" || die "install: nothing installed"
 		validate_paths
-		install_stage "$DESTDIR" "$PREFIX" user "$_ko" "$_man"
+		install_stage "$DESTDIR" "$PREFIX" user "$_ko" "$_man" "$_lko" "$_lman"
 	else
-		ask "Install nvidia-uvm.ko and its man page as root (owner root:wheel)?" || die "install: nothing installed"
+		ask "Install nvidia-uvm.ko$_lsay and its man page as root (owner root:wheel)?" || die "install: nothing installed"
 		validate_paths
-		as_root sh "$repo/scripts/make.sh" _install-stage "$DESTDIR" "$PREFIX" root "$_ko" "$_man"
+		as_root sh "$repo/scripts/make.sh" _install-stage "$DESTDIR" "$PREFIX" root "$_ko" "$_man" "$_lko" "$_lman"
 	fi
 	note "install: done; manifest $MANIFEST"
 }
@@ -667,7 +691,7 @@ deinstall)
 	do_deinstall
 	;;
 _install-stage)
-	[ "$#" = 6 ] || die "usage: make.sh _install-stage DESTDIR PREFIX user|root KO MAN"
+	[ "$#" = 6 ] || [ "$#" = 8 ] || die "usage: make.sh _install-stage DESTDIR PREFIX user|root KO MAN [LINUX_KO LINUX_MAN]"
 	case $4 in
 	user|root) ;;
 	*) printf 'make.sh: invalid install mode: %s\n' "$4" >&2; exit 2 ;;
@@ -677,7 +701,7 @@ _install-stage)
 	PREFIX=$3
 	MANIFEST=$DESTDIR$STATEDIR/installed.manifest
 	validate_paths
-	install_stage "$DESTDIR" "$PREFIX" "$4" "$5" "$6"
+	install_stage "$DESTDIR" "$PREFIX" "$4" "$5" "$6" "${7:-}" "${8:-}"
 	;;
 _deinstall)
 	[ "$#" = 4 ] || die "usage: make.sh _deinstall DESTDIR PREFIX user|root"

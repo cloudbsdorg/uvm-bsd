@@ -39,7 +39,7 @@ pin_dead() {
 pin_mutate() {
 	_name=$1; _fn=$2; _file=$3; _expr=$4
 	_d=$PIN_TMP/m.$$.$PIN_N; PIN_N=$((PIN_N + 1))
-	mkdir -p "$_d" && cp "$SYS"/*.c "$SYS"/*.h "$_d"/
+	mkdir -p "$_d" && cp "$SYS"/*.c "$SYS"/*.h "$_d"/ && { [ ! -d "$SYS/linux" ] || cp "$SYS"/linux/*.c "$_d"/; }
 	if ! sed -e "$_expr" "$_d/$_file" > "$_d/$_file.new" || cmp -s "$_d/$_file" "$_d/$_file.new"; then
 		echo "FAIL self-test $_name: the mutation changed nothing"; rc=1; return
 	fi

@@ -78,6 +78,16 @@ for pat in 'sys/uvm_main.c:uvm_open_admit(uvm.unloading)' 'sys/uvm_main.c:uvm_un
 	fi
 done
 
+# nvidia-uvm.ko needs no Linux layer (Track #2363).  The script itself says "skip" and fails when the modules are not
+# built, unless KO_NATIVE_SKIP_OK=1 (a host that cannot link); build first: make build
+if sh "$REPO/tests/ko_native_test.sh" > "$T/ko_native.out" 2>&1; then
+	cat "$T/ko_native.out" | grep -E '^(skip|ok   ko_native_test)'
+else
+	cat "$T/ko_native.out"
+	echo "FAIL ko_native_test"
+	rc=1
+fi
+
 # The frame buffer rules live in sys/uvm_fb_state.h, and the unit test above
 # checks what they decide.  That only protects the module if the kernel code
 # asks the rules instead of deciding on its own, so the two call sites are

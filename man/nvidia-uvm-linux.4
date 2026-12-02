@@ -1,0 +1,73 @@
+.\" Copyright (c) 2026 REVYTECH, Inc.
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\"
+.Dd December 2, 2026
+.Dt NVIDIA-UVM-LINUX 4
+.Os
+.Sh NAME
+.Nm nvidia-uvm-linux
+.Nd Linux ioctl bridge of the NVIDIA unified virtual memory driver
+.Sh SYNOPSIS
+.Cd "kldload nvidia-uvm-linux"
+.Pp
+In
+.Xr loader.conf 5 :
+.Bd -literal -offset indent
+nvidia_uvm_linux_load="YES"
+.Ed
+.Sh DESCRIPTION
+.Xr nvidia-uvm 4
+serves
+.Pa /dev/nvidia-uvm
+and
+.Pa /dev/nvidia-uvm-tools
+with no Linux layer.
+The
+.Nm
+module is the part that Linux binaries, such as NVIDIA's Linux libcuda, need.
+It belongs to the Linuxulator and is present only when it is loaded.
+.Pp
+The Linuxulator hands every ioctl request whose low 16 bits are in the range 1
+to 2047 to the handler this module registers.
+The handler asks
+.Xr nvidia-uvm 4
+whether the descriptor is one of its two nodes; for any other descriptor it
+returns
+.Er ENOIOCTL
+and the Linuxulator tries its other handlers.
+For one of the nodes it turns the raw request number into the native
+encoding of
+.In nvidia_uvm_ioctl.h
+and enters the kernel's own ioctl path, so the per-file state is found as it is
+for a native caller.
+A number outside the range the driver knows fails with
+.Er ENOSYS .
+The handler runs without Giant.
+.Pp
+The module depends on
+.Xr nvidia-uvm 4 ,
+on
+.Dv linux64elf
+(arm64) or
+.Dv linux
+(amd64), and on
+.Dv linux_common ,
+so loading it loads the Linuxulator.
+Because it depends on
+.Xr nvidia-uvm 4 ,
+that module cannot be unloaded while the bridge is loaded.
+Unloading the bridge removes the handler.
+On amd64 only the 64-bit Linuxulator is served.
+.Sh FILES
+.Bl -tag -width "/boot/modules/nvidia-uvm-linux.ko" -compact
+.It Pa /boot/modules/nvidia-uvm-linux.ko
+.El
+.Sh SEE ALSO
+.Xr linux 4 ,
+.Xr nvidia-uvm 4
+.Sh HISTORY
+The module was split out of
+.Xr nvidia-uvm 4
+in 2026 so that the native driver needs no Linux layer.
+.Sh AUTHORS
+.An REVYTECH Inc

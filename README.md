@@ -14,7 +14,7 @@ records every source consulted. Track #2101.
 - **Running:** this version is loaded and running on an Ampere Altra (FreeBSD 16.0-CURRENT
   arm64) with a GeForce RTX 5060 Ti, beside `nvidia.ko` 580.178.04 from
   [nvidia-gb10-freebsd](https://github.com/cloudbsdorg/nvidia-gb10-freebsd).
-- **Linux CUDA works through the Linuxulator:**
+- **Linux CUDA works through the Linuxulator** (with the optional `nvidia-uvm-linux.ko` loaded; `nvidia-uvm.ko` itself needs no Linux layer):
   - `cuInit` returns in about 1 s;
   - context creation, memory copies and managed memory work;
   - a kernel launch (vectorAdd over 1,048,576 floats) gives 0 mismatches;
@@ -60,7 +60,7 @@ Phases 0 and 1 of the specification's plan:
 
 Locking, memory and logging (Track #2295):
 
-- The Linuxulator calls a registered ioctl handler with Giant held. `uvm_linux_ioctl` drops Giant around `kern_ioctl` (`DROP_GIANT`/`PICKUP_GIANT`); nothing in the module relies on Giant (our `sx` and `mtx` locks, task queues not bound to Giant).
+- The Linuxulator calls a registered ioctl handler with Giant held. `uvm_linux_ioctl` (in `sys/linux/uvm_linux.c`) drops Giant around `kern_ioctl` (`DROP_GIANT`/`PICKUP_GIANT`); nothing in the module relies on Giant (our `sx` and `mtx` locks, task queues not bound to Giant).
 - Page tables and probe pages come from a one-page DMA tag (`UVM_GPU_DMA_MAXSIZE`), because `bus_dmamem_alloc` allocates the tag's whole `maxsize`. `tests/dma_tag_size_test.sh` fails if a tag is larger than its allocations.
 - The long page-table loops call `maybe_yield()`; the map loop also stops with `NV_ERR_SIGNAL_PENDING` on a pending signal and unwinds its page-table references. Unmap yields but does not stop early.
 - "GPU lookup by UUID failed", the "not available yet" messages and the failing-request `rmStatus` line are limited to one per call site per ten seconds (`uvm_log_slow`).
@@ -77,7 +77,9 @@ Locking, memory and logging (Track #2295):
 | `sys/uvm_hal_methods.h` | pure encoders: method stream, GPFIFO entries, fault entries, the generation table |
 | `sys/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
 | `sys/uvm.h` | internal types and the lock order |
-| `sys/uvm_main.c` | module, device nodes, Linuxulator bridge, RM session and callbacks, tunables |
+| `sys/uvm_main.c` | module, device nodes, RM session and callbacks, tunables |
+| `sys/linux/uvm_linux.c` | `nvidia-uvm-linux.ko`, the optional Linux ioctl bridge (Linuxulator side) |
+| `tests/ko_native_test.sh` | `nvidia-uvm.ko` declares and imports nothing from the Linux layer or LinuxKPI; the bridge is the negative control |
 | `sys/uvm_ioctl.c` | dispatcher, fd state machine, one handler per request |
 | `sys/uvm_va_space.c` | VA spaces, ranges, GPU/GPU-VA-space/channel registration, external mappings, semaphore pools |
 | `sys/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
@@ -93,14 +95,22 @@ Locking, memory and logging (Track #2295):
 ## Build
 
 ```sh
-make SYSDIR=/path/to/kernel/sys        # sys/nvidia-uvm.ko, -Werror
+make SYSDIR=/path/to/kernel/sys        # sys/nvidia-uvm.ko and sys/linux/nvidia-uvm-linux.ko, -Werror
 make test SYSDIR=/path/to/kernel/sys   # unit tests, then the amd64 cross-compile check
-make lint                              # mandoc -T lint man/nvidia-uvm.4
+make lint                              # mandoc -T lint on both manual pages
 ```
 
 `SYSDIR` must be the source the running kernel was built from. The module
-depends on `nvidia` (with the UVM glue), `linux64elf` (arm64) or `linux`
-(amd64), and `linux_common`.
+`nvidia-uvm.ko` depends on `nvidia` (with the UVM glue) and nothing else: no
+`linux64elf`, `linux` or `linux_common`, and no LinuxKPI (`tests/ko_native_test.sh`
+checks the declared dependencies and the undefined symbols, as the native-tools
+test boot does). Linux binaries (libcuda) need the optional
+`nvidia-uvm-linux.ko`, which depends on `nvidia_uvm` and the Linuxulator and
+registers the Linux ioctl handler; load it only for them
+(`nvidia_uvm_linux_load="YES"` or `kldload nvidia-uvm-linux`, see
+`nvidia-uvm-linux(4)`). `make install` installs the native module and its
+manual page; `make install WITH_LINUX=1` also installs `nvidia-uvm-linux.ko` and
+`nvidia-uvm-linux(4)` (opt-in, and `make deinstall` removes them).
 
 The module is linked with the base toolchain (`/usr/bin/ld`, LLD) whatever
 `PATH` says, and the build refuses a `.ko` that LLD did not link.  binutils'
@@ -167,7 +177,7 @@ only from the process that holds the `/dev/nvidiactl` file the client was alloca
   The `loader.conf` of the clone gets `kern.panic_reboot_wait_time=5` and `debug.debugger_on_panic=0`.
   The list holds five entries: nvidia, nvidia-modeset, nvidia-drm, nvidia-uvm and the GSP firmware module
   `nvidia_gsp_ga10x_fw-v5.ko`, installed as `nvidia_gsp_ga10x_fw.ko`. The rc one-shot
-  `nvidia_client_owner_testboot` loads `linux64` (nvidia-uvm still depends on it), then the GSP
+  `nvidia_client_owner_testboot` loads `linux64` (only for its Linux CUDA step; nvidia-uvm no longer needs it, and the kit does not stage `nvidia-uvm-linux.ko`, so that info-only step cannot reach the driver until the bridge is added to the kit), then the GSP
   firmware module as root, and only when `kldstat -q -n nvidia_gsp_ga10x_fw` says it is loaded
   (the `firmware-loaded` precondition row; if not, the run is KIT and nothing else loads), then
   `nvidia.ko`, `nvidia-modeset.ko` and `nvidia-uvm.ko` (never `nvidia-drm.ko`). The firmware comes
@@ -219,8 +229,7 @@ From a one-shot boot environment, as root:
 
 1. `kenv hw.nvidia.registry.EnableGpuFirmware=1`
 2. `kldload nvidia_gsp_ga10x_fw.ko`, then the `nvidia.ko` built from
-   `nvidia-gb10-freebsd` branch `agent/uvm-phase0` (it loads `linux64` and
-   `linux_common`); check `kldstat` and that `nvidia.ko` exports
+   `nvidia-gb10-freebsd` branch `agent/uvm-phase0` (it needs no Linux layer); check `kldstat` and that `nvidia.ko` exports
    `nvUvmInterfaceSessionCreate` (`nm -D`).
 3. `kldload sys/nvidia-uvm.ko`; `dmesg` shows "RM session created" and
    "loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools"; `ls -l /dev/nvidia-uvm*`
@@ -228,7 +237,8 @@ From a one-shot boot environment, as root:
 4. As a user: `cc -I sys -o uvm_ioctl_test tests/ioctl/uvm_ioctl_test.c &&
    ./uvm_ioctl_test -v` (test plan section 1; needs no GPU).
 5. `sysctl hw.nvidia_uvm.gpus` is empty until a process registers a GPU.
-   Then, with the Linux libcuda under the Linuxulator: `deviceQuery`
+   Then, with the Linux libcuda under the Linuxulator (load `linux64` and
+   `sys/linux/nvidia-uvm-linux.ko` first): `deviceQuery`
    under `ktrace`, expecting the request sequence of the spec's 01 section
    6 and `pageableMemoryAccess = 0`; then `vectorAdd` (cudaMalloc +
    cudaMemcpy + a kernel). `sysctl hw.nvidia_uvm.gpus` then shows the

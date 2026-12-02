@@ -10,6 +10,17 @@ sys/x86
 sys/*_if.h
 sys/opt_*.h
 sys/nvidia-uvm.kld
+sys/linux/*.o
+sys/linux/*.ko
+sys/linux/*.ko.debug
+sys/linux/*.kld
+sys/linux/.depend*
+sys/linux/export_syms
+sys/linux/machine
+sys/linux/x86
+sys/linux/*_if.h
+sys/linux/opt_*.h
+sys/linux/vnode_if_*.h
 tests/unit/*_test
 tests/ioctl/uvm_ioctl_test
 sys/vnode_if_*.h

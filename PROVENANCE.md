@@ -284,3 +284,5 @@ forbidden paths was opened, listed, searched or fetched: no `kernel-open` direct
 or drm-kmod source, nothing under `/home/dch/src/nvidia-uvm-freebsd`, `/home/dch/src/ogkm-ref` or
 `/home/dch/ai/spark/ref`. Every search of the NVIDIA checkout ran on its `src/` subdirectory. The
 observed behaviour (the kernel log lines of the failed registration) came with the task.
+
+2026-12-02 (#2363): no new sources consulted. The Linux ioctl bridge moved unchanged from sys/uvm_main.c into sys/linux/uvm_linux.c; the range constants are named.
