@@ -1,7 +1,7 @@
 .\" Copyright (c) 2026 REVYTECH, Inc.
 .\" SPDX-License-Identifier: BSD-2-Clause
 .\"
-.Dd November 20, 2026
+.Dd December 2, 2026
 .Dt NVIDIA-UVM 4
 .Os
 .Sh NAME
@@ -33,13 +33,19 @@ driver and needs an
 .Pa nvidia.ko
 that exports the UVM kernel interface.
 .Pp
-CUDA programs run under the Linuxulator; the module registers a
+The module needs no Linux layer: it does not depend on
 .Xr linux 4
-ioctl handler so the request numbers libcuda issues reach it unchanged.
+or LinuxKPI, imports nothing they define, and registers no
+.Xr linux 4
+ioctl handler.
 A native
 .Fx
-program wraps the same numbers with the encoding in
+program wraps the request numbers with the encoding in
 .In nvidia_uvm_ioctl.h .
+CUDA programs that are Linux binaries issue the raw numbers through the
+Linuxulator; those reach the module only when the optional module
+.Xr nvidia-uvm-linux 4
+is loaded.
 .Pp
 This is a clean-room implementation written from a functional
 specification (revision r1), not from NVIDIA's Linux driver.
@@ -67,7 +73,8 @@ kernel message buffer.
 Other GPU generations report themselves unsupported at registration.
 .Pp
 The Linuxulator runs a registered ioctl handler with Giant held.
-The driver releases Giant for the duration of each Linux ioctl and relies on
+The optional Linux bridge releases Giant for the duration of each Linux
+ioctl, and the driver relies on
 it nowhere: its locks are
 .Xr sx 9
 and
@@ -270,7 +277,8 @@ of either node fails with
 .It Pa /dev/nvidia-uvm-tools
 .El
 .Sh SEE ALSO
-.Xr linux 4
+.Xr linux 4 ,
+.Xr nvidia-uvm-linux 4
 .Sh HISTORY
 The
 .Nm

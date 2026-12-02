@@ -86,7 +86,7 @@ as_root() {
 		note "neither doas nor sudo is set up: asking su for the root password"
 		su root -c 'exec "$0" "$@"' "$@"
 		;;
-	*) die "this step needs root: set up doas or sudo for $(id -un), or run make as root" ;;
+	*) die "this step needs root: set up doas or sudo for $(id -un), or run 'make install SYSDIR=$SYSDIR' as root" ;;
 	esac
 }
 
@@ -264,7 +264,8 @@ stage_files() {
 }
 
 allowed_path() {
-	[ "$1" = /boot/modules/nvidia-uvm.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm.4" ]
+	[ "$1" = /boot/modules/nvidia-uvm.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm.4" ] ||
+	    [ "$1" = /boot/modules/nvidia-uvm-linux.ko ] || [ "$1" = "$2/share/man/man4/nvidia-uvm-linux.4" ]
 }
 
 manifest_prefix() {
@@ -376,7 +377,7 @@ run_kldxref() {
 	return 0
 }
 
-# install_stage DESTDIR PREFIX user|root KO MAN: validate all destinations
+# install_stage DESTDIR PREFIX user|root KO MAN [LINUX_KO LINUX_MAN]: validate all destinations
 # before copying either payload, write pending records, then replace atomically.
 install_stage() {
 	_d=$1
@@ -384,6 +385,9 @@ install_stage() {
 	_mode=$3
 	_ko_source=$4
 	_man_source=$5
+	_lko_source=${6:-}	# the optional Linux bridge (WITH_LINUX=1): module and manual page, or both empty
+	_lman_source=${7:-}
+	_nfiles=2
 	_manifest=$_d$STATEDIR/installed.manifest
 	[ "$_mode" != root ] || [ "$(id -u)" = 0 ] || die "the root install step was not entered through as_root"
 	check_dest_owner "$_mode"
@@ -414,8 +418,13 @@ $_newdirs"
 	mkdir_p755 "$_s$_pfx/share/man/man4"
 	copy_source "$_ko_source" "$_s/boot/modules/nvidia-uvm.ko" 555 "$_w/input-ko"
 	copy_source "$_man_source" "$_s$_pfx/share/man/man4/nvidia-uvm.4" 444 "$_w/input-man"
+	if [ -n "$_lko_source" ]; then
+		copy_source "$_lko_source" "$_s/boot/modules/nvidia-uvm-linux.ko" 555 "$_w/input-lko"
+		copy_source "$_lman_source" "$_s$_pfx/share/man/man4/nvidia-uvm-linux.4" 444 "$_w/input-lman"
+		_nfiles=4
+	fi
 	stage_files "$_s" > "$_w/list"
-	[ "$(wc -l < "$_w/list" | tr -d ' ')" = 2 ] || die "the private stage does not contain exactly two files"
+	[ "$(wc -l < "$_w/list" | tr -d ' ')" = "$_nfiles" ] || die "the private stage does not contain exactly $_nfiles files"
 
 	_prev=$_w/prev
 	: > "$_prev"
@@ -481,31 +490,104 @@ $_dir"
 	run_kldxref install "$_d/boot/modules"
 }
 
+# bridge_shared_headers: the headers the bridge source includes that live outside sys/linux, in the
+# native module's own directory: the shared ABI headers (nvidia_uvm_ioctl.h and the like).  The bridge is
+# built against them, so it must not be older than they are.
+bridge_shared_headers() {
+	[ -f "$repo/sys/linux/uvm_linux.c" ] || return 0
+	sed -n 's/^#include[[:space:]]*"\([^"]*\)".*/\1/p' "$repo/sys/linux/uvm_linux.c" | while read -r _bh; do
+		[ -n "$_bh" ] || continue
+		if [ -f "$repo/sys/linux/$_bh" ]; then
+			continue
+		fi
+		if [ -f "$repo/sys/$_bh" ]; then
+			printf '%s\n' "$repo/sys/$_bh"
+		fi
+	done
+}
+
 do_install() {
 	_ko=$repo/sys/nvidia-uvm.ko
+	_lko=
+	_lman=
+	_lsay=
+	if [ "${MK_WITH_LINUX:-0}" = 1 ]; then
+		_lsay=", nvidia-uvm-linux.ko"
+		_lko=$repo/sys/linux/nvidia-uvm-linux.ko
+		if test_hooks_enabled && [ -n "${MK_LKO:-}" ]; then _lko=$MK_LKO; fi
+		_lman=$repo/man/nvidia-uvm-linux.4
+	fi
 	if [ "$(id -u)" = 0 ]; then
-		if [ ! -f "$_ko" ] || [ -L "$_ko" ]; then
-			die "install: run make (as the owner of the checkout) first, then make install"
+		# A root install never builds in the owner's tree (Track #2440): it installs what the owner
+		# built and refuses a module that is missing or older than the sources it is built from.
+		# The bridge is asked for first when it is asked for at all: on a fresh tree neither module
+		# exists, and the error must name the bridge and the owner's build, not the native module alone.
+		if [ -n "$_lko" ]; then
+			if [ ! -f "$_lko" ] || [ -L "$_lko" ]; then
+				die "install: WITH_LINUX=1 as root needs nvidia-uvm-linux.ko built by the owner of the checkout: run 'make build SYSDIR=$SYSDIR' as that user, then 'make install' as root (a root install never builds in the owner's tree)"
+			fi
 		fi
-		_newer=$(find "$repo/sys" "$repo/core" -type f -newer "$_ko" -print -quit) ||
-		    die "install: run make (as the owner of the checkout) first, then make install"
-		[ -z "$_newer" ] || die "install: run make (as the owner of the checkout) first, then make install"
+		if [ ! -f "$_ko" ] || [ -L "$_ko" ]; then
+			die "install: nvidia-uvm.ko is missing or is not a regular file: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
+		fi
+		# The core lives in sys/core (there is no top-level core/), and the optional bridge in sys/linux
+		# has its own module and its own sources, so the native module is checked against sys/ without
+		# sys/linux: a bridge built after the native module does not make the native module stale.
+		# The search runs inside sys/ with relative paths: a checkout whose path holds a glob character
+		# ('[' or '*') must not make the pattern match something else.
+		_newer=$(cd "$repo/sys" && find . -type f -newer "$_ko" ! -path './linux/*' -print -quit) ||
+		    die "install: nvidia-uvm.ko is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
+		[ -z "$_newer" ] || die "install: nvidia-uvm.ko is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
 	elif test_hooks_enabled && [ -n "${MK_KO:-}" ]; then
 		_ko=$MK_KO
 	else
 		(cd "$repo/sys" && /usr/bin/make SYSDIR="$SYSDIR") || die "install: building nvidia-uvm.ko failed"
 	fi
+	# the optional bridge builds on its own: a planted native module (MK_KO) must not suppress it
+	if [ "$(id -u)" != 0 ] && [ "${MK_WITH_LINUX:-0}" = 1 ] && ! { test_hooks_enabled && [ -n "${MK_LKO:-}" ]; }; then
+		(cd "$repo/sys/linux" && /usr/bin/make SYSDIR="$SYSDIR") || die "install: building nvidia-uvm-linux.ko failed"
+	fi
+	if [ "${MK_WITH_LINUX:-0}" = 1 ]; then
+		if [ ! -f "$_lko" ] || [ -L "$_lko" ]; then
+			if [ "$(id -u)" = 0 ]; then
+				die "install: WITH_LINUX=1 as root needs nvidia-uvm-linux.ko built by the owner of the checkout: run 'make build SYSDIR=$SYSDIR' as that user, then 'make install' as root (a root install never builds in the owner's tree)"
+			fi
+			die "install: $_lko is not a regular file (WITH_LINUX=1 needs the bridge built: run 'make build SYSDIR=$SYSDIR')"
+		fi
+		[ -f "$_lman" ] && [ ! -L "$_lman" ] || die "install: $_lman is not a regular file"
+		if [ "$(id -u)" = 0 ]; then
+			# the bridge has its own sources in sys/linux: it must be newer than they are
+			_bridge_newer=$(cd "$repo/sys/linux" && find . -type f -newer "$_lko" ! -name 'nvidia-uvm-linux.ko' -print -quit) ||
+			    die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			[ -z "$_bridge_newer" ] || die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			# the shared headers the bridge includes (sys/nvidia_uvm_ioctl.h and the like): a change to
+			# one of them makes the bridge stale even when nothing under sys/linux changed
+			while read -r _hdr; do
+				[ -n "$_hdr" ] || continue
+				if find "$_hdr" -newer "$_lko" -print -quit | grep -q .; then
+					die "install: the Linux bridge is older than $_hdr: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+				fi
+			done <<EOF
+$(bridge_shared_headers)
+EOF
+			# the bridge is loaded beside the native module and imports uvm_cdev_is_ours from it: a
+			# bridge older than the native module was built against another native ABI
+			if find "$repo/sys" -maxdepth 1 -type f -name 'nvidia-uvm.ko' -newer "$_lko" -print -quit | grep -q .; then
+				die "install: the Linux bridge is older than nvidia-uvm.ko: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			fi
+		fi
+	fi
 	[ -f "$_ko" ] && [ ! -L "$_ko" ] || die "install: $_ko is not a regular file"
 	_man=$repo/man/nvidia-uvm.4
 	[ -f "$_man" ] && [ ! -L "$_man" ] || die "install: $_man is not a regular file"
 	if [ -n "$DESTDIR" ] && [ "$(id -u)" != 0 ]; then
-		ask "Install nvidia-uvm.ko and its man page into $DESTDIR (owned by $(id -un))?" || die "install: nothing installed"
+		ask "Install nvidia-uvm.ko$_lsay and its man page into $DESTDIR (owned by $(id -un))?" || die "install: nothing installed"
 		validate_paths
-		install_stage "$DESTDIR" "$PREFIX" user "$_ko" "$_man"
+		install_stage "$DESTDIR" "$PREFIX" user "$_ko" "$_man" "$_lko" "$_lman"
 	else
-		ask "Install nvidia-uvm.ko and its man page as root (owner root:wheel)?" || die "install: nothing installed"
+		ask "Install nvidia-uvm.ko$_lsay and its man page as root (owner root:wheel)?" || die "install: nothing installed"
 		validate_paths
-		as_root sh "$repo/scripts/make.sh" _install-stage "$DESTDIR" "$PREFIX" root "$_ko" "$_man"
+		as_root sh "$repo/scripts/make.sh" _install-stage "$DESTDIR" "$PREFIX" root "$_ko" "$_man" "$_lko" "$_lman"
 	fi
 	note "install: done; manifest $MANIFEST"
 }
@@ -667,7 +749,7 @@ deinstall)
 	do_deinstall
 	;;
 _install-stage)
-	[ "$#" = 6 ] || die "usage: make.sh _install-stage DESTDIR PREFIX user|root KO MAN"
+	[ "$#" = 6 ] || [ "$#" = 8 ] || die "usage: make.sh _install-stage DESTDIR PREFIX user|root KO MAN [LINUX_KO LINUX_MAN]"
 	case $4 in
 	user|root) ;;
 	*) printf 'make.sh: invalid install mode: %s\n' "$4" >&2; exit 2 ;;
@@ -677,7 +759,7 @@ _install-stage)
 	PREFIX=$3
 	MANIFEST=$DESTDIR$STATEDIR/installed.manifest
 	validate_paths
-	install_stage "$DESTDIR" "$PREFIX" "$4" "$5" "$6"
+	install_stage "$DESTDIR" "$PREFIX" "$4" "$5" "$6" "${7:-}" "${8:-}"
 	;;
 _deinstall)
 	[ "$#" = 4 ] || die "usage: make.sh _deinstall DESTDIR PREFIX user|root"

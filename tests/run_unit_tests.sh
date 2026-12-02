@@ -78,6 +78,60 @@ for pat in 'sys/uvm_main.c:uvm_open_admit(uvm.unloading)' 'sys/uvm_main.c:uvm_un
 	fi
 done
 
+# nvidia-uvm.ko needs no Linux layer (Track #2363).  The module checks need a built tree.
+# The default path (make test) builds the modules first and runs the checks strictly, so a missing module
+# fails instead of being skipped.  The script on its own runs the pure userland tests and prints an
+# explicit skip for the module checks, so a developer without a built tree still gets the userland
+# results.  A direct "sh tests/ko_native_test.sh" without KO_NATIVE_SKIP_OK still fails on an unbuilt
+# tree, so a gate that has built the modules is not weakened.
+if [ "${UVM_TEST_REQUIRE_MODULES:-0}" = 1 ]; then
+	run_ko_native() {	# the checks are required: a missing module must fail
+		sh "$@"
+	}
+else
+	run_ko_native() {	# the checks are a skip: the modules are not built
+		KO_NATIVE_SKIP_OK=1 sh "$@"
+	}
+fi
+
+if run_ko_native "$REPO/tests/ko_native_test.sh" > "$T/ko_native.out" 2>&1; then
+	cat "$T/ko_native.out" | grep -E '^(skip|ok   ko_native_test)'
+else
+	cat "$T/ko_native.out"
+	echo "FAIL ko_native_test"
+	rc=1
+fi
+
+# The skip must really be a skip, and the strict run must really refuse: the same helper on a tree without the
+# built modules exits 0 and says which file is missing, while the script alone still fails.  Both are checked
+# here, so the unit-test run cannot pass by hiding a broken module check.
+mkdir -p "$T/unbuilt/tests"
+cp "$REPO/tests/ko_native_test.sh" "$T/unbuilt/tests/ko_native_test.sh"
+if sh "$T/unbuilt/tests/ko_native_test.sh" > "$T/ko_native-unbuilt-strict.out" 2>&1; then
+	echo "FAIL the module checks pass on an unbuilt tree when they are required"
+	rc=1
+else
+	echo "ok   the module checks still refuse an unbuilt tree when they are required"
+fi
+if [ "${UVM_TEST_REQUIRE_MODULES:-0}" = 1 ]; then
+	# the required mode: the module check must have run, not skipped
+	if grep -q 'is not built' "$T/ko_native.out"; then
+		echo "FAIL the module checks were skipped in a run that requires them"
+		rc=1
+	else
+		echo "ok   the module checks ran in a run that requires them"
+	fi
+else
+	if KO_NATIVE_SKIP_OK=1 sh "$T/unbuilt/tests/ko_native_test.sh" > "$T/ko_native-unbuilt.out" 2>&1 &&
+	    grep -q '^skip .* is not built' "$T/ko_native-unbuilt.out"; then
+		echo "ok   the module checks are a skip on a checkout without the built modules"
+	else
+		cat "$T/ko_native-unbuilt.out"
+		echo "FAIL the module checks do not skip on a checkout without the built modules"
+		rc=1
+	fi
+fi
+
 # The frame buffer rules live in sys/uvm_fb_state.h, and the unit test above
 # checks what they decide.  That only protects the module if the kernel code
 # asks the rules instead of deciding on its own, so the two call sites are
@@ -240,7 +294,7 @@ else
 	echo "FAIL uvm_stress.sh does not parse"
 	rc=1
 fi
-for t in dma_tag_size_test giant_yield_log_test client_owner_pins_test client_owner_glue_test testboot_kit_test makefile_contract_test make_install_test; do
+for t in dma_tag_size_test giant_yield_log_test client_owner_pins_test client_owner_glue_test testboot_kit_test makefile_contract_test make_install_test bridge_doc_test; do
 	if sh "$REPO/tests/$t.sh"; then :; else rc=1; fi
 done
 exit $rc

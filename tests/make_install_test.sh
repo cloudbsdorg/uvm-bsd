@@ -310,7 +310,7 @@ build_repo=$T/build-repo
 build_dest=$T/build-dest
 build_bin=$T/build-bin
 build_engine=$T/make-build.sh
-mkdir -p -- "$build_repo/sys" "$build_repo/core" "$build_repo/man" "$build_dest" "$build_bin"
+mkdir -p -- "$build_repo/sys/core" "$build_repo/man" "$build_dest" "$build_bin"
 printf '%s\n' 'stale module' > "$build_repo/sys/nvidia-uvm.ko"
 printf '%s\n' 'manual fixture' > "$build_repo/man/nvidia-uvm.4"
 cat > "$build_repo/sys/Makefile" <<'EOF'
@@ -374,8 +374,10 @@ else
 fi
 
 # At simulated effective uid zero, no build command may run.  A module older
-# than any source below sys/ or core/ is refused with the owner-build remedy;
-# neither MK_KO nor MAKE can bypass that refusal.
+# than any source below sys/ is refused with the owner-build remedy; neither
+# MK_KO nor MAKE can bypass that refusal.  The core lives in sys/core: this
+# repository has no top-level core/, and a find over one used to fail and
+# refuse every root install.
 hook_root_build_dest=$T/hook-root-build-dest
 root_build_stub=$T/root-build-stub
 root_build_engine=$T/make-root-build.sh
@@ -388,20 +390,234 @@ EOF
 chmod 555 "$root_build_stub"
 sed -e "s|^PATH=.*|PATH=$hook_root_bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin|" \
     -e "s|^repo=.*|repo=$build_repo|" "$REPO/scripts/make.sh" > "$root_build_engine"
+# the privileged stage runs the engine of the same tree, so the tree must carry it
+mkdir -p "$build_repo/scripts"
+cp "$root_build_engine" "$build_repo/scripts/make.sh"
 touch -t 200001010000 "$build_repo/sys/nvidia-uvm.ko"
-printf '%s\n' 'newer source fixture' > "$build_repo/core/root-stale-source"
+printf '%s\n' 'newer source fixture' > "$build_repo/sys/core/root-stale-source"
 ROOT_BUILD_LOG="$T/root-build.log" MAKE="$root_build_stub" MK_KO="$fake" \
     MK_YES=1 MK_DESTDIR="$hook_root_build_dest" UVM_TEST_HOOKS=1 \
     sh "$root_build_engine" install > "$T/root-build.out" 2>&1
 r=$?
 if [ "$r" -ne 0 ] && [ ! -e "$T/root-build.log" ] &&
-    grep -qF 'run make (as the owner of the checkout) first, then make install' "$T/root-build.out" &&
+    grep -qF 'is older than its sources' "$T/root-build.out" &&
+    grep -qF 'make build SYSDIR=' "$T/root-build.out" &&
     [ ! -e "$hook_root_build_dest/boot/modules/nvidia-uvm.ko" ]; then
 	ok "effective uid zero refuses a stale module without running a build"
 else
 	bad "effective uid zero ran a build or accepted a stale module (exit $r)"
 	show "$T/root-build.out"
 	show "$T/root-build.log"
+fi
+
+# The same tree with a module newer than every source must get past the
+# staleness rule: the refusal above is the rule at work, not a path that does
+# not exist.  The install then reaches the privileged stage, which the
+# simulated root cannot enter, and says so.
+rm -f "$build_repo/sys/core/root-stale-source"
+touch "$build_repo/sys/nvidia-uvm.ko"
+ROOT_BUILD_LOG="$T/root-build-fresh.log" MAKE="$root_build_stub" MK_KO="$fake" \
+    MK_YES=1 MK_DESTDIR="$hook_root_build_dest" UVM_TEST_HOOKS=1 \
+    sh "$root_build_engine" install > "$T/root-build-fresh.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/root-build-fresh.log" ] &&
+    ! grep -qF 'is older than its sources' "$T/root-build-fresh.out" &&
+    grep -qF 'not owned by root' "$T/root-build-fresh.out"; then
+	ok "effective uid zero accepts a module that is newer than its sources"
+else
+	bad "effective uid zero refused a fresh module (exit $r)"
+	show "$T/root-build-fresh.out"
+	show "$T/root-build-fresh.log"
+fi
+
+# WITH_LINUX=1 as root: a root install never builds in the owner's tree, so
+# the error must name the bridge, the owner's build and the remedy, instead of
+# a bare "not a regular file".
+ROOT_BUILD_LOG="$T/root-build-linux.log" MAKE="$root_build_stub" MK_KO="$fake" \
+    MK_WITH_LINUX=1 MK_YES=1 MK_DESTDIR="$hook_root_build_dest" UVM_TEST_HOOKS=1 \
+    sh "$root_build_engine" install > "$T/root-build-linux.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/root-build-linux.log" ] &&
+    grep -qF 'WITH_LINUX=1 as root needs nvidia-uvm-linux.ko built by the owner of the checkout' "$T/root-build-linux.out" &&
+    grep -qF 'make build' "$T/root-build-linux.out" &&
+    [ ! -e "$hook_root_build_dest/boot/modules/nvidia-uvm-linux.ko" ]; then
+	ok "WITH_LINUX=1 as root names the owner's build in the error"
+else
+	bad "WITH_LINUX=1 as root did not explain the owner's build (exit $r)"
+	show "$T/root-build-linux.out"
+	show "$T/root-build-linux.log"
+fi
+
+# --- the freshness rules of the two modules (a root install)
+# A fake tree with the two modules, their sources and the shared header.  The times are set by hand, so
+# every rule is exercised on its own: the native module against sys/ (without sys/linux), the bridge
+# against its own sources in sys/linux, the bridge against the shared headers it includes, and the bridge
+# against the native module it is loaded beside.
+fresh_repo=$T/fresh-repo
+fresh_dest=$T/fresh-dest
+mkdir -p "$fresh_repo/sys/linux" "$fresh_repo/man" "$fresh_dest"
+printf '%s\n' 'native module' > "$fresh_repo/sys/nvidia-uvm.ko"
+printf '%s\n' 'linux bridge' > "$fresh_repo/sys/linux/nvidia-uvm-linux.ko"
+printf '%s\n' 'shared ioctl header' > "$fresh_repo/sys/nvidia_uvm_ioctl.h"
+printf '%s\n' 'bridge source' > "$fresh_repo/sys/linux/uvm_linux.c"
+printf '%s\n' '#include "nvidia_uvm_ioctl.h"' > "$fresh_repo/sys/linux/uvm_linux.c"
+printf '%s\n' 'native manual' > "$fresh_repo/man/nvidia-uvm.4"
+printf '%s\n' 'bridge manual' > "$fresh_repo/man/nvidia-uvm-linux.4"
+sed -e "s|^PATH=.*|PATH=$hook_root_bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin|" \
+    -e "s|^repo=.*|repo=$fresh_repo|" "$REPO/scripts/make.sh" > "$T/fresh-engine.sh"
+mkdir -p "$fresh_repo/scripts"
+cp "$T/fresh-engine.sh" "$fresh_repo/scripts/make.sh"
+# the tree of a build that ran: the header is the oldest, the native module next, the bridge last
+stamp_fresh() {
+	touch -t 202001010000 "$fresh_repo/sys/nvidia_uvm_ioctl.h"
+	touch -t 202001010001 "$fresh_repo/sys/linux/uvm_linux.c"
+	touch -t 202001010002 "$fresh_repo/sys/nvidia-uvm.ko"
+	touch -t 202001010003 "$fresh_repo/sys/linux/nvidia-uvm-linux.ko"
+}
+stamp_fresh
+ROOT_BUILD_LOG="$T/fresh-root.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$fresh_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/fresh-engine.sh" install > "$T/fresh-install.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/fresh-root.log" ] &&
+    ! grep -qF 'older than' "$T/fresh-install.out" && grep -qF 'not owned by root' "$T/fresh-install.out"; then
+	ok "a bridge that is newer than the native module and its sources is accepted"
+else
+	bad "the freshness rules refused a fresh pair of modules (exit $r)"
+	show "$T/fresh-install.out"
+fi
+
+# the bridge older than the native module: the two were built from different source states
+touch -t 202001010002 "$fresh_repo/sys/nvidia-uvm.ko"
+touch -t 202001010001 "$fresh_repo/sys/linux/nvidia-uvm-linux.ko"
+ROOT_BUILD_LOG="$T/stale-bridge.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$fresh_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/fresh-engine.sh" install > "$T/stale-bridge.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/stale-bridge.log" ] &&
+    grep -qF 'the Linux bridge is older than nvidia-uvm.ko' "$T/stale-bridge.out" &&
+    grep -qF 'make build SYSDIR=' "$T/stale-bridge.out" &&
+    [ ! -e "$fresh_dest/boot/modules/nvidia-uvm-linux.ko" ]; then
+	ok "a bridge older than the native module is refused, with the build remedy"
+else
+	bad "a bridge older than the native module was accepted (exit $r)"
+	show "$T/stale-bridge.out"
+fi
+
+# rebuilding the bridge makes the pair acceptable again: the remedy must work
+touch -t 202001010004 "$fresh_repo/sys/linux/nvidia-uvm-linux.ko"
+ROOT_BUILD_LOG="$T/rebuilt-bridge.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$fresh_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/fresh-engine.sh" install > "$T/rebuilt-bridge.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/rebuilt-bridge.log" ] &&
+    ! grep -qF 'older than' "$T/rebuilt-bridge.out" && grep -qF 'not owned by root' "$T/rebuilt-bridge.out"; then
+	ok "a rebuilt bridge is accepted again"
+else
+	bad "the rebuilt bridge was still refused (exit $r)"
+	show "$T/rebuilt-bridge.out"
+fi
+
+# the shared header the bridge includes is newer than the bridge: the bridge is stale even when nothing
+# under sys/linux changed
+touch -t 202001010001 "$fresh_repo/sys/linux/nvidia-uvm-linux.ko"
+touch -t 202001010002 "$fresh_repo/sys/nvidia_uvm_ioctl.h"
+touch -t 202001010003 "$fresh_repo/sys/nvidia-uvm.ko"
+ROOT_BUILD_LOG="$T/stale-header.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$fresh_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/fresh-engine.sh" install > "$T/stale-header.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/stale-header.log" ] &&
+    grep -qF 'the Linux bridge is older than' "$T/stale-header.out" &&
+    grep -qF 'nvidia_uvm_ioctl.h' "$T/stale-header.out" &&
+    grep -qF 'make build SYSDIR=' "$T/stale-header.out"; then
+	ok "a bridge older than the shared header it includes is refused"
+else
+	bad "a bridge older than the shared header was accepted (exit $r)"
+	show "$T/stale-header.out"
+fi
+
+# a checkout whose path holds a glob character: the search for the newer sources must not treat the path
+# as a pattern, so a bridge built after the native module does not make the native module stale
+glob_repo="$T/build[1]"
+glob_dest=$T/glob-dest
+mkdir -p "$glob_repo/sys/linux" "$glob_repo/man" "$glob_dest"
+printf '%s\n' 'native module' > "$glob_repo/sys/nvidia-uvm.ko"
+printf '%s\n' 'linux bridge' > "$glob_repo/sys/linux/nvidia-uvm-linux.ko"
+printf '%s\n' 'bridge source' > "$glob_repo/sys/linux/uvm_linux.c"
+printf '%s\n' 'native manual' > "$glob_repo/man/nvidia-uvm.4"
+printf '%s\n' 'bridge manual' > "$glob_repo/man/nvidia-uvm-linux.4"
+sed -e "s|^PATH=.*|PATH=$hook_root_bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin|" \
+    -e "s|^repo=.*|repo=$glob_repo|" "$REPO/scripts/make.sh" > "$T/glob-engine.sh"
+mkdir -p "$glob_repo/scripts"
+cp "$T/glob-engine.sh" "$glob_repo/scripts/make.sh"
+# the order a build leaves: the native module first, the bridge after it
+touch -t 202001010002 "$glob_repo/sys/nvidia-uvm.ko"
+touch -t 202001010003 "$glob_repo/sys/linux/nvidia-uvm-linux.ko"
+touch -t 202001010001 "$glob_repo/sys/linux/uvm_linux.c"
+ROOT_BUILD_LOG="$T/glob-root.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$glob_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/glob-engine.sh" install > "$T/glob-install.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/glob-root.log" ] &&
+    ! grep -qF 'older than' "$T/glob-install.out" && grep -qF 'not owned by root' "$T/glob-install.out"; then
+	ok "a checkout whose path holds a glob character does not make the native module stale"
+else
+	bad "a checkout whose path holds a glob character made the native module stale (exit $r)"
+	show "$T/glob-install.out"
+fi
+
+# a root install on a fresh tree, with neither module built: the error must name the bridge and the
+# owner's build, not the native module alone
+bare_repo=$T/bare-repo
+bare_dest=$T/bare-dest
+mkdir -p "$bare_repo/sys/linux" "$bare_repo/man" "$bare_dest"
+printf '%s\n' 'native manual' > "$bare_repo/man/nvidia-uvm.4"
+printf '%s\n' 'bridge manual' > "$bare_repo/man/nvidia-uvm-linux.4"
+sed -e "s|^PATH=.*|PATH=$hook_root_bin:/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin|" \
+    -e "s|^repo=.*|repo=$bare_repo|" "$REPO/scripts/make.sh" > "$T/bare-engine.sh"
+mkdir -p "$bare_repo/scripts"
+cp "$T/bare-engine.sh" "$bare_repo/scripts/make.sh"
+ROOT_BUILD_LOG="$T/bare-root.log" MAKE="$root_build_stub" MK_WITH_LINUX=1 MK_YES=1 \
+    MK_DESTDIR="$bare_dest" UVM_TEST_HOOKS=1 \
+    sh "$T/bare-engine.sh" install > "$T/bare-install.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ ! -e "$T/bare-root.log" ] &&
+    grep -qF 'nvidia-uvm-linux.ko' "$T/bare-install.out" &&
+    grep -qF 'make build' "$T/bare-install.out"; then
+	ok "a root install with neither module names the bridge and the owner's build"
+else
+	bad "a root install with neither module did not name the bridge (exit $r)"
+	show "$T/bare-install.out"
+fi
+
+# Every remedy that tells the user what to run must name the build target and the kernel source: a bare
+# "make" prints the help and builds nothing, and a build without the kernel source builds the wrong one.
+remedy_ok=1
+while read -r remedy_line; do
+	case $remedy_line in
+	*"run make"*|*"run 'make build"*)
+		case $remedy_line in
+		*"make build"*) ;;
+		*)
+			remedy_ok=0
+			printf '%s\n' "    no make build: $remedy_line"
+			;;
+		esac
+		case $remedy_line in
+		*SYSDIR*) ;;
+		*)
+			remedy_ok=0
+			printf '%s\n' "    no SYSDIR: $remedy_line"
+			;;
+		esac
+		;;
+	esac
+done < "$REPO/scripts/make.sh"
+if [ "$remedy_ok" = 1 ]; then
+	ok "every build remedy in scripts/make.sh names make build and SYSDIR"
+else
+	bad "a build remedy in scripts/make.sh does not name make build and SYSDIR"
 fi
 
 # A reading-tar failure must not disappear into a pipeline's last status.
@@ -683,6 +899,74 @@ else
 	bad "DESTDIR install did not produce the two files and a matching manifest (exit $r)"
 	show "$T/install.out"
 	[ ! -f "$manifest" ] || show "$manifest"
+fi
+
+# The Linux bridge is opt-in (WITH_LINUX=1, Track #2363): the default install above wrote no bridge file; with the switch
+# the module and its manual page are installed, recorded in the manifest and removed by deinstall; a missing bridge
+# refuses the whole install and writes nothing.
+[ ! -e "$dest/boot/modules/nvidia-uvm-linux.ko" ] && [ ! -e "$dest/usr/local/share/man/man4/nvidia-uvm-linux.4" ] &&
+    ! grep -q 'nvidia-uvm-linux' "$manifest" && ok "the default install writes no Linux bridge" || bad "the default install wrote the Linux bridge"
+lfake=$T/fake-linux.ko
+printf '%s\n' 'fake linux bridge' > "$lfake"
+ldest=$T/withlinux
+mkdir -- "$ldest"
+(cd "$REPO" && UVM_TEST_HOOKS=1 MK_LKO="$lfake" make install YES=1 WITH_LINUX=1 DESTDIR="$ldest" MK_KO="$fake") > "$T/withlinux.out" 2>&1
+r=$?
+lmanifest=$ldest/var/db/uvm-bsd/installed.manifest
+lsha=$(sha256 -q "$ldest/boot/modules/nvidia-uvm-linux.ko" 2> /dev/null)
+if [ "$r" -eq 0 ] && [ "$lsha" = "$(sha256 -q "$lfake")" ] && [ -f "$ldest/usr/local/share/man/man4/nvidia-uvm-linux.4" ] &&
+    [ -f "$ldest/boot/modules/nvidia-uvm.ko" ] &&
+    [ "$(stat -f '%Lp' "$ldest/boot/modules/nvidia-uvm-linux.ko")" = 555 ] &&
+    [ "$(awk '$1 == "/boot/modules/nvidia-uvm-linux.ko" { print $4 }' "$lmanifest")" = "$lsha" ] &&
+    awk '$1 == "/usr/local/share/man/man4/nvidia-uvm-linux.4" { found = 1 } END { exit !found }' "$lmanifest"; then
+	ok "WITH_LINUX=1 installs the bridge and its manual page and records them"
+else
+	bad "WITH_LINUX=1 did not install the bridge (exit $r)"
+	show "$T/withlinux.out"
+fi
+(cd "$REPO" && make deinstall YES=1 DESTDIR="$ldest") > "$T/withlinux-deinstall.out" 2>&1
+if [ ! -e "$ldest/boot/modules/nvidia-uvm-linux.ko" ] && [ ! -e "$ldest/boot/modules/nvidia-uvm.ko" ] &&
+    [ ! -e "$ldest/usr/local/share/man/man4/nvidia-uvm-linux.4" ]; then
+	ok "deinstall removes the bridge with the rest"
+else
+	bad "deinstall left the bridge"
+	show "$T/withlinux-deinstall.out"
+fi
+nodest=$T/withlinux-missing
+mkdir -- "$nodest"
+(cd "$REPO" && UVM_TEST_HOOKS=1 MK_LKO="$T/no-such.ko" make install YES=1 WITH_LINUX=1 DESTDIR="$nodest" MK_KO="$fake") > "$T/withlinux-missing.out" 2>&1
+r=$?
+if [ "$r" -ne 0 ] && [ -z "$(find "$nodest" -type f)" ]; then
+	ok "WITH_LINUX=1 with no bridge module refuses and installs nothing"
+else
+	bad "WITH_LINUX=1 with a missing bridge installed or exited $r"
+	show "$T/withlinux-missing.out"
+fi
+
+# WITH_LINUX=1 without a planted bridge: the install engine builds the bridge itself and installs it.
+# This is the path a normal user takes, and it is the only one that ever builds
+# sys/linux/nvidia-uvm-linux.ko.
+bridge_build_repo=$T/bridge-build-repo
+bridge_build_dest=$T/bridge-build-dest
+mkdir -p "$bridge_build_repo/sys/linux" "$bridge_build_repo/man" "$bridge_build_dest"
+cp "$REPO/man/nvidia-uvm.4" "$REPO/man/nvidia-uvm-linux.4" "$bridge_build_repo/man/"
+printf '%s\n' 'planted native module' > "$bridge_build_repo/sys/nvidia-uvm.ko"
+cat > "$bridge_build_repo/sys/linux/Makefile" <<'EOF'
+all:
+	@printf '%s\n' 'built linux bridge' > nvidia-uvm-linux.ko
+EOF
+sed -e "s|^repo=.*|repo=$bridge_build_repo|" "$REPO/scripts/make.sh" > "$T/bridge-build-engine.sh"
+MK_YES=1 MK_DESTDIR="$bridge_build_dest" UVM_TEST_HOOKS=1 MK_KO="$fake" MK_WITH_LINUX=1 \
+    sh "$T/bridge-build-engine.sh" install > "$T/bridge-build.out" 2>&1
+r=$?
+if [ "$r" -eq 0 ] &&
+    [ "$(sed -n '1p' "$bridge_build_dest/boot/modules/nvidia-uvm-linux.ko" 2>/dev/null)" = 'built linux bridge' ] &&
+    [ -f "$bridge_build_dest/usr/local/share/man/man4/nvidia-uvm-linux.4" ] &&
+    [ -f "$bridge_build_dest/boot/modules/nvidia-uvm.ko" ]; then
+	ok "WITH_LINUX=1 without a planted bridge builds the bridge and installs it"
+else
+	bad "WITH_LINUX=1 did not build and install the bridge (exit $r)"
+	show "$T/bridge-build.out"
 fi
 
 # Environment DESTDIR must stage rather than silently selecting a live install.

@@ -140,7 +140,7 @@ CUDASRC=$WORK/nvidia-gb10-freebsd-uvm0/scripts/run-linux-cuda.sh
 # what is installed is the commit, never the work tree (ignored files, a later edit): the sources, the rc script,
 # summarize.sh and testboot-return all come from this one archive
 if [ "$COMMIT" = unchecked-test-hook ]; then
-	( cd "$REPO" && tar -cf "$SCRATCH/kit.tar" --exclude sys/machine sys tests/ioctl )
+	( cd "$REPO" && tar -cf "$SCRATCH/kit.tar" --exclude sys/machine --exclude sys/linux/machine --exclude sys/linux/x86 sys tests/ioctl )
 else
 	git_ archive "$COMMIT" sys tests/ioctl > "$SCRATCH/kit.tar" || { echo "make-be.sh: git archive of $COMMIT failed" >&2; exit 1; }
 fi
