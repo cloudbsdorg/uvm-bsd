@@ -353,7 +353,8 @@ uvm_load(void)
 	    "registered GPUs and their fault statistics") == NULL)
 		uvm_log("hw.nvidia_uvm.gpus could not be registered");
 
-	uvm_log("loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools (spec r1, phase 1)");
+	uvm_log("loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools (spec r1, phase 1); "
+	    "Linux ioctls need the optional nvidia-uvm-linux.ko");
 	return (0);
 
 fail_main:

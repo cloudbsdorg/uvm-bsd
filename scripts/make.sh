@@ -86,7 +86,7 @@ as_root() {
 		note "neither doas nor sudo is set up: asking su for the root password"
 		su root -c 'exec "$0" "$@"' "$@"
 		;;
-	*) die "this step needs root: set up doas or sudo for $(id -un), or run make as root" ;;
+	*) die "this step needs root: set up doas or sudo for $(id -un), or run 'make install SYSDIR=$SYSDIR' as root" ;;
 	esac
 }
 
@@ -490,15 +490,54 @@ $_dir"
 	run_kldxref install "$_d/boot/modules"
 }
 
+# bridge_shared_headers: the headers the bridge source includes that live outside sys/linux, in the
+# native module's own directory: the shared ABI headers (nvidia_uvm_ioctl.h and the like).  The bridge is
+# built against them, so it must not be older than they are.
+bridge_shared_headers() {
+	[ -f "$repo/sys/linux/uvm_linux.c" ] || return 0
+	sed -n 's/^#include[[:space:]]*"\([^"]*\)".*/\1/p' "$repo/sys/linux/uvm_linux.c" | while read -r _bh; do
+		[ -n "$_bh" ] || continue
+		if [ -f "$repo/sys/linux/$_bh" ]; then
+			continue
+		fi
+		if [ -f "$repo/sys/$_bh" ]; then
+			printf '%s\n' "$repo/sys/$_bh"
+		fi
+	done
+}
+
 do_install() {
 	_ko=$repo/sys/nvidia-uvm.ko
+	_lko=
+	_lman=
+	_lsay=
+	if [ "${MK_WITH_LINUX:-0}" = 1 ]; then
+		_lsay=", nvidia-uvm-linux.ko"
+		_lko=$repo/sys/linux/nvidia-uvm-linux.ko
+		if test_hooks_enabled && [ -n "${MK_LKO:-}" ]; then _lko=$MK_LKO; fi
+		_lman=$repo/man/nvidia-uvm-linux.4
+	fi
 	if [ "$(id -u)" = 0 ]; then
-		if [ ! -f "$_ko" ] || [ -L "$_ko" ]; then
-			die "install: run make (as the owner of the checkout) first, then make install"
+		# A root install never builds in the owner's tree (Track #2440): it installs what the owner
+		# built and refuses a module that is missing or older than the sources it is built from.
+		# The bridge is asked for first when it is asked for at all: on a fresh tree neither module
+		# exists, and the error must name the bridge and the owner's build, not the native module alone.
+		if [ -n "$_lko" ]; then
+			if [ ! -f "$_lko" ] || [ -L "$_lko" ]; then
+				die "install: WITH_LINUX=1 as root needs nvidia-uvm-linux.ko built by the owner of the checkout: run 'make build SYSDIR=$SYSDIR' as that user, then 'make install' as root (a root install never builds in the owner's tree)"
+			fi
 		fi
-		_newer=$(find "$repo/sys" "$repo/core" -type f -newer "$_ko" -print -quit) ||
-		    die "install: run make (as the owner of the checkout) first, then make install"
-		[ -z "$_newer" ] || die "install: run make (as the owner of the checkout) first, then make install"
+		if [ ! -f "$_ko" ] || [ -L "$_ko" ]; then
+			die "install: nvidia-uvm.ko is missing or is not a regular file: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
+		fi
+		# The core lives in sys/core (there is no top-level core/), and the optional bridge in sys/linux
+		# has its own module and its own sources, so the native module is checked against sys/ without
+		# sys/linux: a bridge built after the native module does not make the native module stale.
+		# The search runs inside sys/ with relative paths: a checkout whose path holds a glob character
+		# ('[' or '*') must not make the pattern match something else.
+		_newer=$(cd "$repo/sys" && find . -type f -newer "$_ko" ! -path './linux/*' -print -quit) ||
+		    die "install: nvidia-uvm.ko is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
+		[ -z "$_newer" ] || die "install: nvidia-uvm.ko is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install'"
 	elif test_hooks_enabled && [ -n "${MK_KO:-}" ]; then
 		_ko=$MK_KO
 	else
@@ -508,16 +547,35 @@ do_install() {
 	if [ "$(id -u)" != 0 ] && [ "${MK_WITH_LINUX:-0}" = 1 ] && ! { test_hooks_enabled && [ -n "${MK_LKO:-}" ]; }; then
 		(cd "$repo/sys/linux" && /usr/bin/make SYSDIR="$SYSDIR") || die "install: building nvidia-uvm-linux.ko failed"
 	fi
-	_lko=
-	_lman=
-	_lsay=
 	if [ "${MK_WITH_LINUX:-0}" = 1 ]; then
-		_lsay=", nvidia-uvm-linux.ko"
-		_lko=$repo/sys/linux/nvidia-uvm-linux.ko
-		if test_hooks_enabled && [ -n "${MK_LKO:-}" ]; then _lko=$MK_LKO; fi
-		_lman=$repo/man/nvidia-uvm-linux.4
-		[ -f "$_lko" ] && [ ! -L "$_lko" ] || die "install: $_lko is not a regular file (WITH_LINUX=1 needs the bridge built)"
+		if [ ! -f "$_lko" ] || [ -L "$_lko" ]; then
+			if [ "$(id -u)" = 0 ]; then
+				die "install: WITH_LINUX=1 as root needs nvidia-uvm-linux.ko built by the owner of the checkout: run 'make build SYSDIR=$SYSDIR' as that user, then 'make install' as root (a root install never builds in the owner's tree)"
+			fi
+			die "install: $_lko is not a regular file (WITH_LINUX=1 needs the bridge built: run 'make build SYSDIR=$SYSDIR')"
+		fi
 		[ -f "$_lman" ] && [ ! -L "$_lman" ] || die "install: $_lman is not a regular file"
+		if [ "$(id -u)" = 0 ]; then
+			# the bridge has its own sources in sys/linux: it must be newer than they are
+			_bridge_newer=$(cd "$repo/sys/linux" && find . -type f -newer "$_lko" ! -name 'nvidia-uvm-linux.ko' -print -quit) ||
+			    die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			[ -z "$_bridge_newer" ] || die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			# the shared headers the bridge includes (sys/nvidia_uvm_ioctl.h and the like): a change to
+			# one of them makes the bridge stale even when nothing under sys/linux changed
+			while read -r _hdr; do
+				[ -n "$_hdr" ] || continue
+				if find "$_hdr" -newer "$_lko" -print -quit | grep -q .; then
+					die "install: the Linux bridge is older than $_hdr: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+				fi
+			done <<EOF
+$(bridge_shared_headers)
+EOF
+			# the bridge is loaded beside the native module and imports uvm_cdev_is_ours from it: a
+			# bridge older than the native module was built against another native ABI
+			if find "$repo/sys" -maxdepth 1 -type f -name 'nvidia-uvm.ko' -newer "$_lko" -print -quit | grep -q .; then
+				die "install: the Linux bridge is older than nvidia-uvm.ko: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
+			fi
+		fi
 	fi
 	[ -f "$_ko" ] && [ ! -L "$_ko" ] || die "install: $_ko is not a regular file"
 	_man=$repo/man/nvidia-uvm.4

@@ -124,7 +124,7 @@ EOT
 			echo "selftest: passed:  $line"
 		fi
 	done <<'EOT'
-nvidia-uvm: loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools (spec r1, phase 1)
+nvidia-uvm: loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools (spec r1, phase 1); Linux ioctls need the optional nvidia-uvm-linux.ko
 nvidia-uvm: unload refused: 1 open files, 0 pager objects, a GPU or a VA space is still in use
 nvidia-uvm: unloaded
 nvidia-uvm: GPU lookup by UUID failed: NV_ERR_GPU_UUID_NOT_FOUND

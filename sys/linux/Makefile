@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # nvidia-uvm-linux.ko: the optional Linux ioctl bridge of nvidia-uvm.ko (Track #2363).
-# It needs the Linuxulator (linux64elf on arm64, linux on amd64, and linux_common) and
-# the native nvidia-uvm.ko; the native module needs neither.  Build with
+# It needs the Linuxulator (its interface of this architecture: linux64elf on arm64, linux64 on amd64,
+# and linux_common) and the native nvidia-uvm.ko; the native module needs neither.  Build with
 #   make SYSDIR=/path/to/sys
 # (the Makefile above this directory's parent builds both).
 
@@ -20,6 +20,14 @@ LD=		/usr/bin/ld
 OBJCOPY=	/usr/bin/objcopy
 
 .include <bsd.kmod.mk>
+
+# The bridge is loaded beside the native module and imports uvm_cdev_is_ours from it, so a native module
+# that was rebuilt makes the bridge stale: relink it, so the bridge is never older than the module it
+# depends on.  The dependency is declared only when the native module is there: the bridge can also be
+# built on its own.
+.if exists(${.CURDIR}/../nvidia-uvm.ko)
+${PROG}: ${.CURDIR}/../nvidia-uvm.ko
+.endif
 
 all: toolchain-check
 toolchain-check: ${PROG}

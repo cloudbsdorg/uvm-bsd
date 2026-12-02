@@ -61,6 +61,8 @@ Phases 0 and 1 of the specification's plan:
 Locking, memory and logging (Track #2295):
 
 - The Linuxulator calls a registered ioctl handler with Giant held. `uvm_linux_ioctl` (in `sys/linux/uvm_linux.c`) drops Giant around `kern_ioctl` (`DROP_GIANT`/`PICKUP_GIANT`); nothing in the module relies on Giant (our `sx` and `mtx` locks, task queues not bound to Giant).
+- The optional bridge declares the Linuxulator interface of the architecture it is built for: `linux64elf` on arm64, `linux64` on amd64 (the 64-bit Linuxulator; `linux` is the 32-bit one) and `linux_common`. The loader resolves a dependency against the `MODULE_VERSION` of the module it names, so the name is the interface, not the name of the module file; `tests/ko_native_test.sh` and the amd64 cross-check both check it. The bridge refuses every other architecture with an `#error` instead of falling back to the 32-bit interface: this branch builds for arm64 and amd64.
+- The bridge checks the descriptor with `fget()` and then lets the kernel resolve it again by number for the ioctl itself, so a descriptor that another thread of the same process closes and reuses in between can receive the translated request. The request is therefore not bound to the file that was checked: it reaches the device the reused descriptor belongs to, with that device's per-file state, so the state that receives it may belong to another device. The window is the length of that path. The device that receives the request gets the translated native request, not a number its caller chose for it: a device that does not know it answers `ENOTTY`, one that does is acted on. It is a known limitation carried over unchanged from the handler this module replaces, closed only by keeping the file across the call. `nvidia-uvm-linux(4)` and the source say so at the check.
 - Page tables and probe pages come from a one-page DMA tag (`UVM_GPU_DMA_MAXSIZE`), because `bus_dmamem_alloc` allocates the tag's whole `maxsize`. `tests/dma_tag_size_test.sh` fails if a tag is larger than its allocations.
 - The long page-table loops call `maybe_yield()`; the map loop also stops with `NV_ERR_SIGNAL_PENDING` on a pending signal and unwinds its page-table references. Unmap yields but does not stop early.
 - "GPU lookup by UUID failed", the "not available yet" messages and the failing-request `rmStatus` line are limited to one per call site per ten seconds (`uvm_log_slow`).
@@ -96,7 +98,8 @@ Locking, memory and logging (Track #2295):
 
 ```sh
 make SYSDIR=/path/to/kernel/sys        # sys/nvidia-uvm.ko and sys/linux/nvidia-uvm-linux.ko, -Werror
-make test SYSDIR=/path/to/kernel/sys   # unit tests, then the amd64 cross-compile check
+make build-native SYSDIR=/path/to/kernel/sys   # sys/nvidia-uvm.ko only, without the Linux bridge
+make test SYSDIR=/path/to/kernel/sys   # build the modules, then the unit tests and the amd64 cross-compile check
 make lint                              # mandoc -T lint on both manual pages
 ```
 
@@ -112,6 +115,19 @@ registers the Linux ioctl handler; load it only for them
 manual page; `make install WITH_LINUX=1` also installs `nvidia-uvm-linux.ko` and
 `nvidia-uvm-linux(4)` (opt-in, and `make deinstall` removes them).
 
+`make build` builds both modules, so it needs the Linuxulator headers of the
+kernel source (`compat/linux/linux_ioctl.h` and `machine/../linux/linux.h`).
+`make build-native` builds the native module alone, which needs no Linuxulator
+header at all: the native driver is the deliverable, and the bridge is optional.
+
+`make test` builds the modules first and then runs the checks on them, so a
+module that was never built cannot pass the suite by being skipped. The userland
+tests alone run with `sh tests/run_unit_tests.sh`: there the module checks
+(`tests/ko_native_test.sh`) are an explicit skip when the modules are missing,
+and the rest of the suite does not need them. That script on its own still fails
+on an unbuilt tree, so a gate that has built the modules is never silently
+weakened.
+
 The module is linked with the base toolchain (`/usr/bin/ld`, LLD) whatever
 `PATH` says, and the build refuses a `.ko` that LLD did not link.  binutils'
 GNU ld (in `/usr/local/bin`, first in the default `PATH`) links a module the
@@ -125,10 +141,25 @@ make install            # install the checkout owner's build as root
 make deinstall          # remove exactly what install wrote
 ```
 
-Run `make` as the owner of the checkout before running `make install` as root.
+Run `make build SYSDIR=/path/to/kernel/sys` as the owner of the checkout before
+running `make install` as root.
 An effective-uid-0 install never builds in the source tree and refuses a
 missing or stale module. A normal-user staging install still runs the
 incremental build with `/usr/bin/make`.
+
+The same rule holds for the optional bridge: `make install WITH_LINUX=1` as
+root never builds `nvidia-uvm-linux.ko`, so the owner must run `make build`
+first (that builds both modules). Without it the install stops with an error
+that names the bridge, the owner's build and the remedy, and it writes
+nothing. The root install also refuses a bridge that is older than its own
+sources in `sys/linux`, older than the shared headers it includes
+(`sys/nvidia_uvm_ioctl.h` and the like) or older than `nvidia-uvm.ko` itself:
+the bridge is loaded beside the native module and imports `uvm_cdev_is_ours`
+from it, so a bridge built against another native ABI must not be installed
+next to it. The native module is checked against `sys/` (the core lives in
+`sys/core`) without `sys/linux`, so a bridge built after the native module does
+not make the native module look stale. Every refusal names the same remedy:
+`make build SYSDIR=/path/to/kernel/sys`.
 
 Both commands ask first. For scripts and other non-interactive runs, add
 `YES=1`, for example `make install YES=1`.

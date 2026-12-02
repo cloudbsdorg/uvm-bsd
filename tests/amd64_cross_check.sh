@@ -34,7 +34,7 @@ for h in opt_global.h opt_acpi.h; do : > "$T/$h"; done
     && awk -f "$SYSDIR/tools/vnode_if.awk" "$SYSDIR/kern/vnode_if.src" -q \
     && awk -f "$SYSDIR/tools/vnode_if.awk" "$SYSDIR/kern/vnode_if.src" -p)
 
-CFLAGS="-target x86_64-unknown-freebsd16.0 -fsyntax-only -O2 -pipe -fno-strict-aliasing -Werror -D_KERNEL \
+CFLAGS="-target x86_64-unknown-freebsd16.0 -O2 -pipe -fno-strict-aliasing -Werror -D_KERNEL \
 -DKLD_MODULE -nostdinc -I$T -I$REPO/sys -I$SYSDIR -I$SYSDIR/contrib/ck/include -include $T/opt_global.h \
 -fno-common -ffreestanding -fwrapv -fstack-protector -mcmodel=kernel -mno-red-zone -mno-mmx -mno-sse \
 -msoft-float -fno-asynchronous-unwind-tables -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer \
@@ -47,7 +47,7 @@ CFLAGS="-target x86_64-unknown-freebsd16.0 -fsyntax-only -O2 -pipe -fno-strict-a
 rc=0
 for src in "$REPO"/sys/uvm_*.c "$REPO"/sys/core/*.c "$REPO"/sys/linux/*.c; do
 	# shellcheck disable=SC2086
-	if cc $CFLAGS "$src" 2> "$T/err"; then
+	if cc $CFLAGS -fsyntax-only "$src" 2> "$T/err"; then
 		echo "ok   amd64: $(basename "$src")"
 	else
 		echo "FAIL amd64: $(basename "$src")"
@@ -55,4 +55,28 @@ for src in "$REPO"/sys/uvm_*.c "$REPO"/sys/core/*.c "$REPO"/sys/linux/*.c; do
 		rc=1
 	fi
 done
+
+# The bridge's Linuxulator dependency is per architecture and the loader resolves it against the
+# MODULE_VERSION of the module it names: amd64's 64-bit Linuxulator is linux64, while linux is the
+# 32-bit one.  A syntax-only check cannot see the name, so the amd64 object is built and read.
+if cc $CFLAGS -c -o "$T/uvm_linux.o" "$REPO/sys/linux/uvm_linux.c" 2> "$T/bridge.err"; then
+	dep_syms=$(nm "$T/uvm_linux.o" 2>/dev/null | awk '{ print $NF }' |
+	    sed -n 's/^__set_modmetadata_set_sym__mod_metadata_nvidia_uvm_linux_depend_on_//p' | sort -u)
+	if printf '%s\n' "$dep_syms" | grep -qx 'linux64'; then
+		echo "ok   amd64: the bridge object depends on the linux64 interface"
+	else
+		echo "FAIL amd64: the bridge object does not depend on linux64 (it declares: $(echo $dep_syms | tr '\n' ' '))"
+		rc=1
+	fi
+	if printf '%s\n' "$dep_syms" | grep -qx 'linux'; then
+		echo "FAIL amd64: the bridge object depends on linux, the 32-bit Linuxulator"
+		rc=1
+	else
+		echo "ok   amd64: the bridge object does not depend on the 32-bit Linuxulator"
+	fi
+else
+	echo "FAIL amd64: the bridge object does not compile"
+	head -n 20 "$T/bridge.err"
+	rc=1
+fi
 exit $rc

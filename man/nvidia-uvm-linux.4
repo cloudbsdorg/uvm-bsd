@@ -44,20 +44,52 @@ A number outside the range the driver knows fails with
 .Er ENOSYS .
 The handler runs without Giant.
 .Pp
+The handler resolves the descriptor, checks that it is one of the two nodes
+and releases it;
+the kernel then resolves the descriptor again by number for the ioctl itself.
+Between the two, another thread of the same process can close that descriptor
+and have the number reused,
+and the translated request then reaches the device the new descriptor belongs
+to instead of this one.
+The request is therefore not bound to the file that was checked: it reaches
+the device the reused descriptor belongs to, with that device's per-file state,
+so the state that receives it may belong to another device.
+The window is the length of that path and no longer.
+The device that receives the request gets the translated native request,
+not a number its caller chose for it:
+a device that does not know it answers
+.Er ENOTTY ,
+one that does is acted on.
+This is a known limitation, carried over unchanged from the handler that this
+module replaces,
+and it is closed only by keeping the file across the call.
+.Pp
 The module depends on
 .Xr nvidia-uvm 4 ,
-on
+on the Linuxulator interface of the architecture,
 .Dv linux64elf
 (arm64) or
-.Dv linux
+.Dv linux64
 (amd64), and on
 .Dv linux_common ,
 so loading it loads the Linuxulator.
+The name is the interface the loader resolves the dependency against, not the
+name of the module file:
+on amd64
+.Dv linux64
+is the 64-bit Linuxulator and
+.Dv linux
+is the 32-bit one, which a 64-bit Linux process cannot use.
 Because it depends on
 .Xr nvidia-uvm 4 ,
 that module cannot be unloaded while the bridge is loaded.
 Unloading the bridge removes the handler.
-On amd64 only the 64-bit Linuxulator is served.
+A Linux ioctl that arrives after the bridge was unloaded reaches no handler:
+the Linuxulator logs it as not implemented and answers
+.Er EINVAL .
+A native ioctl is answered by
+.Xr nvidia-uvm 4
+as before.
 .Sh FILES
 .Bl -tag -width "/boot/modules/nvidia-uvm-linux.ko" -compact
 .It Pa /boot/modules/nvidia-uvm-linux.ko
