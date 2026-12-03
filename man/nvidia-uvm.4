@@ -106,6 +106,13 @@ and
 The RM resolves a client handle with kernel privilege and checks nothing about
 the caller, and handles are predictable (the first client of a boot is
 0xC1D00000), so the module checks ownership itself, before any RM call.
+For
+.Dv UVM_ALLOC_DEVICE_P2P ,
+which is not supported yet, the check still comes first:
+a caller that does not own the client it names gets
+.Dv NV_ERR_INSUFFICIENT_PERMISSIONS ,
+whatever its credentials, and only an owner gets
+.Dv NV_ERR_NOT_SUPPORTED .
 The handle must be an RM client that was allocated on the
 .Pa /dev/nvidiactl
 file that

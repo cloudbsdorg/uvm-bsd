@@ -251,7 +251,7 @@ grep -q 'bectl mount' "$T/be.log" && bad "make-be.sh went on without root and wi
 
 # ---- what is installed is the git archive of the commit; a dirty kit is refused (a real repository fixture)
 GR=$T/gitrepo
-mkdir -p "$GR/tests/ioctl" "$GR/sys"; cp -R "$KIT" "$GR/tests/ioctl/testboot"; cp "$REPO/tests/ioctl/run_owner_boot.sh" "$REPO/tests/ioctl/uvm_owner_race.c" "$GR/tests/ioctl/"; printf 'x\n' > "$GR/sys/uvm_main.c"
+mkdir -p "$GR/tests/ioctl" "$GR/sys"; cp -R "$KIT" "$GR/tests/ioctl/testboot"; cp "$REPO/tests/ioctl/run_owner_boot.sh" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_rm_client.h" "$REPO/tests/ioctl/rm_group.sh" "$GR/tests/ioctl/"; printf 'x\n' > "$GR/sys/uvm_main.c"
 printf 'tests/ioctl/planted\n' > "$GR/.gitignore"
 gitq() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -c init.templateDir= -c user.name=t -c user.email=t@t -C "$GR" "$@"; }
 gitq init -q && gitq add -A && gitq commit -q -m fixture
@@ -1070,9 +1070,18 @@ main(int argc, char **argv)
 	return (0);
 }
 EOF
-selcc() {	# selcc <source> <out>
-	cc -std=c11 -D_DEFAULT_SOURCE -w -I "$REPO/sys" -o "$2" "$1" 2> "$PROBEDIR/cc.err" || { cat "$PROBEDIR/cc.err"; return 1; }
+selcc() {	# selcc <source> <out>: the probe copy is compiled outside the tree, so the headers it shares with the
+	# tree (tests/ioctl/uvm_owner_args.h, tests/ioctl/uvm_rm_client.h) must be found on the include path
+	cc -std=c11 -D_DEFAULT_SOURCE -w -I "$REPO/sys" -I "$REPO/tests/ioctl" -o "$2" "$1" 2> "$PROBEDIR/cc.err" || { cat "$PROBEDIR/cc.err"; return 1; }
 }
+# the copy of the probe builds: a source that includes a header of the tree is useless to a test that copies it
+# out of the tree, and the copy is what this harness runs
+cp "$REPO/tests/ioctl/uvm_owner_probe.c" "$PROBEDIR/copy.c"
+if selcc "$PROBEDIR/copy.c" "$PROBEDIR/copy"; then
+	ok "the probe copy builds (the headers of the tree are on the include path)"
+else
+	bad "the probe copy does not build"
+fi
 if selcc "$PROBEDIR/sel.c" "$PROBEDIR/sel"; then
 	rm -f "$PROBEDIR"/dev/*; for n in nvidiactl nvidia-uvm nvidia-modeset nvidia; do : > "$PROBEDIR/dev/$n"; done
 	r=$(FAKE_DEV=$PROBEDIR/dev "$PROBEDIR/sel"); case $r in "(none)|a device file: no usable GPU node (there is no /dev/nvidiaN node)") ok "probe: no nvidiaN node (nvidiactl, nvidia-uvm and nvidia-modeset do not count) skips the row and says so" ;; *) bad "probe: no node gave '$r'" ;; esac

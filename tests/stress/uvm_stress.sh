@@ -174,6 +174,8 @@ WORK=${GB10_WORK:-$HOME/work/gb10}
 RUN_CUDA=${RUN_CUDA:-$WORK/nvidia-gb10-freebsd-uvm0/scripts/run-linux-cuda.sh}
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO=$(CDPATH= cd -- "$HERE/../.." && pwd)
+# the rule of the group of the RM nodes, shared with the boot script (tests/ioctl/rm_group.sh)
+. "$REPO/tests/ioctl/rm_group.sh"
 
 if [ ! -x "$RUN_CUDA" ] && [ ! -f "$RUN_CUDA" ]; then
 	echo "uvm_stress: no run script at $RUN_CUDA" >&2
@@ -567,7 +569,12 @@ if [ "$OWNER_RACE" -gt 0 ]; then
 	# the client ownership race loops: liveness in the program, leftovers here
 	kernlog > "$T/kernlog.before" 2>/dev/null
 	if cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/uvm_owner_race" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread 2>"$T/race.cc"; then
-		doas "$T/uvm_owner_race" -j -t "$OWNER_RACE" >"$LOGDIR/owner-race.jsonl" 2>&1 || { log "FAIL: the ownership race loops failed (see owner-race.jsonl)"; RESULT=1; }
+		# the two dropped users take the group of the RM nodes (read from the live node; never the root group)
+		NODE_GID=$(rm_node_group /dev/nvidiactl 2>"$T/group.err")
+		if [ -z "$NODE_GID" ]; then
+			log "the group of /dev/nvidiactl cannot be used: $(tr '\n' ' ' < "$T/group.err")- the race loops run without -g, and their users may be refused by the node"
+		fi
+		doas "$T/uvm_owner_race" -j -t "$OWNER_RACE" ${NODE_GID:+-g "$NODE_GID"} >"$LOGDIR/owner-race.jsonl" 2>"$LOGDIR/owner-race.err" || { log "FAIL: the ownership race loops failed (see owner-race.jsonl, owner-race.err)"; RESULT=1; }
 		if ps -axo pid,wchan,comm | grep -q '[n]vcobusy'; then
 			log "FAIL: a thread sleeps in nvcobusy after the race loops (a leaked hold)"
 			RESULT=1

@@ -10,6 +10,8 @@
  *   cc -I sys -o uvm_owner_probe tests/ioctl/uvm_owner_probe.c
  *   (as root, with nvidia.ko and nvidia-uvm.ko loaded; needs no GPU registration)
  *   ./uvm_owner_probe [-v] [-j] [-a uidA] [-b uidB]     (defaults 65534 and 65533; -j: one JSON object per row)
+ *   -g gid: the group both users take (the group that owns /dev/nvidiactl and the other RM nodes, mode 0660: a user outside it
+ *   cannot attach); without it each user's uid is its gid, which only works where the nodes are open to everyone
  *
  * Each user, in its own process (supplementary groups dropped), opens /dev/nvidiactl
  * and /dev/nvidia-uvm, allocates an RM client (NV01_ROOT_CLIENT, the RM assigns the
@@ -46,23 +48,20 @@
 #include <unistd.h>
 
 #include "nvidia_uvm_ioctl.h"
+#include "uvm_owner_args.h"
+#include "uvm_rm_client.h"
 
-#define	NV_IOCTL_MAGIC		'F'
-#define	NV_ESC_RM_ALLOC		0x2B
-#define	NV01_ROOT		0x0
+static int verbose, fails, rows, json;
 
-/* NVOS21_PARAMETERS of nvos.h (open-gpu-kernel-modules, MIT) */
-typedef struct {
-	NvU32	hRoot;
-	NvU32	hObjectParent;
-	NvU32	hObjectNew;
-	NvU32	hClass;
-	NvU64	pAllocParms __attribute__((aligned(8)));
-	NvU32	paramsSize;
-	NvU32	status;
-} probe_nvos21;
-
-static int verbose, fails, rows;
+/*
+ * the human messages go to stderr when the JSON lines are wanted (-j), so the JSON stream holds only JSON; in
+ * the plain mode they go to stdout, where a person reads them.
+ */
+static FILE *
+diag(void)
+{
+	return (json ? stderr : stdout);
+}
 
 struct side {
 	int	ctl;		/* this side's nvidiactl fd */
@@ -80,29 +79,27 @@ uvm_ioctl(int fd, unsigned long raw, void *params)
 static int
 setup(struct side *s)
 {
-	probe_nvos21 a;
 	UVM_INITIALIZE_PARAMS ip;
+	NvU32 client, status;
 
 	s->ctl = open("/dev/nvidiactl", O_RDWR);
 	if (s->ctl < 0) {
-		printf("cannot open /dev/nvidiactl: %s (is nvidia.ko loaded?)\n", strerror(errno));
+		fprintf(diag(), "cannot open /dev/nvidiactl: %s (is nvidia.ko loaded?)\n", strerror(errno));
 		return (-1);
 	}
 	s->uvm = open("/dev/nvidia-uvm", O_RDWR);
 	if (s->uvm < 0) {
-		printf("cannot open /dev/nvidia-uvm: %s (is nvidia-uvm.ko loaded?)\n", strerror(errno));
+		fprintf(diag(), "cannot open /dev/nvidia-uvm: %s (is nvidia-uvm.ko loaded?)\n", strerror(errno));
 		return (-1);
 	}
-	memset(&a, 0, sizeof(a));
-	a.hClass = NV01_ROOT;
-	if (ioctl(s->ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_ALLOC, probe_nvos21), &a) != 0 || a.status != 0) {
-		printf("RM client allocation failed: errno %d status 0x%x\n", errno, a.status);
+	if (uvm_rm_alloc_client(s->ctl, UVM_RM_CLASS_ROOT, &client, &status) != 0) {
+		fprintf(diag(), "RM client allocation failed: errno %d status 0x%x\n", errno, (unsigned)status);
 		return (-1);
 	}
-	s->client = a.hObjectNew;
+	s->client = client;
 	memset(&ip, 0, sizeof(ip));
 	if (uvm_ioctl(s->uvm, UVM_INITIALIZE, &ip) != 0 || ip.rmStatus != NV_OK) {
-		printf("UVM_INITIALIZE failed: errno %d status 0x%x\n", errno, ip.rmStatus);
+		fprintf(diag(), "UVM_INITIALIZE failed: errno %d status 0x%x\n", errno, ip.rmStatus);
 		return (-1);
 	}
 	return (0);
@@ -199,7 +196,6 @@ request(int uvm, int which, int ctl_fd, NvU32 client)
 #define	NREQUESTS	6
 static const char *const names[] = { "register GPU", "register GPU VA space", "register channel",
     "map external allocation", "alloc device P2P", "register GPU (SMC reference, no client)" };
-static int json;
 
 /*
  * the GPU device file of the "a device file" rows: -d NODE, else the one /dev/nvidiaN (digits only: not nvidiactl,
@@ -385,22 +381,48 @@ attack(const char *who, struct side *me, NvU32 other_client, int passed_fd)
 		close(devfd);
 }
 
+/*
+ * The group both users take instead of their own gid (-g): the group that owns /dev/nvidiactl and the other RM nodes,
+ * which the driver requires of a credential that attaches (mode 0660, no longer 0666). -1: the uid is used as the gid, as before.
+ */
+static long long access_gid = -1;
+
+/* -g: a whole number from 1 (not the root group) to the largest gid_t; the refusal goes to stderr, never into the JSON lines */
 static int
-become(const char *arg, uid_t def)
+parse_gid(const char *arg)
 {
-	char *end;
-	uid_t u = def;
-
-	if (arg != NULL) {
-		u = (uid_t)strtoul(arg, &end, 10);
-		if (*arg == '\0' || *end != '\0' || u == 0) {
-			printf("not a usable uid: '%s' (a number other than 0)\n", arg);
-			return (-1);
-		}
+	if (uvm_owner_parse_num(arg, UVM_OWNER_GID_MIN, UVM_OWNER_GID_MAX, &access_gid) != 0) {
+		fprintf(stderr, "not a usable gid: '%s' (a whole number from 1 to 4294967294: the root group is refused)\n", arg);
+		return (-1);
 	}
+	return (0);
+}
 
-	if (setgroups(0, NULL) != 0 || setgid(u) != 0 || setuid(u) != 0) {
-		printf("cannot become uid %u: %s\n", (unsigned)u, strerror(errno));
+/* -a, -b: the same rule as -g, from 1 (not root) to the largest uid_t that is not -1; the refusal goes to stderr */
+static int
+parse_uid(const char *arg, uid_t *out)
+{
+	long long v;
+
+	if (uvm_owner_parse_num(arg, UVM_OWNER_UID_MIN, UVM_OWNER_UID_MAX, &v) != 0) {
+		fprintf(stderr, "not a usable uid: '%s' (a whole number from 1 to 4294967294: 0 is refused)\n", arg);
+		return (-1);
+	}
+	*out = (uid_t)v;
+	return (0);
+}
+
+static int
+become(uid_t u)
+{
+	gid_t gid;
+
+	/* the group the users take: the one given with -g, or their own uid; never the root group */
+	gid = uvm_owner_take_gid(access_gid, (unsigned)u);
+
+	/* the order matters: the groups and the gid go while the process is still root, then the uid */
+	if (setgroups(0, NULL) != 0 || setgid(gid) != 0 || setuid(u) != 0) {
+		fprintf(stderr, "cannot become uid %u (gid %lu): %s\n", (unsigned)u, (unsigned long)gid, strerror(errno));
 		return (-1);
 	}
 	return (0);
@@ -461,12 +483,12 @@ struct peer {
 
 /* user B, in the child: allocate, send the handle and fd number, receive A's, then attack */
 static void
-run_b(const char *ub, int to_a, int from_a, int sock)
+run_b(uid_t ub, int to_a, int from_a, int sock)
 {
 	struct side b;
 	struct peer mine, theirs;
 
-	if (become(ub, 65533) != 0 || setup(&b) != 0)
+	if (become(ub) != 0 || setup(&b) != 0)
 		_exit(2);
 	mine.client = b.client;
 	mine.ctl = b.ctl;
@@ -487,13 +509,13 @@ run_b(const char *ub, int to_a, int from_a, int sock)
 
 /* user A, in the parent: the same, against B's handle */
 static int
-run_a(const char *ua, pid_t pid, int from_b, int to_b, int sock)
+run_a(uid_t ua, pid_t pid, int from_b, int to_b, int sock)
 {
 	struct side a;
 	struct peer mine, theirs;
 	int status;
 
-	if (become(ua, 65534) != 0 || setup(&a) != 0) {
+	if (become(ua) != 0 || setup(&a) != 0) {
 		kill(pid, 9);
 		return (2);
 	}
@@ -524,33 +546,42 @@ run_a(const char *ua, pid_t pid, int from_b, int to_b, int sock)
 int
 main(int argc, char **argv)
 {
-	const char *ua = NULL, *ub = NULL, *dopt = NULL;
+	const char *dopt = NULL;
+	int parse_only = 0;
+	uid_t ua = 65534, ub = 65533;	/* the two users; the defaults are the probe's own */
 	int pa[2], pb[2], sp[2], c;
 	pid_t pid;
 
-	while ((c = getopt(argc, argv, "vja:b:d:")) != -1) {
+	while ((c = getopt(argc, argv, "vjna:b:d:g:")) != -1) {
 		if (c == 'v')
 			verbose = 1;
 		else if (c == 'j')
 			json = 1;
-		else if (c == 'a')
-			ua = optarg;
-		else if (c == 'b')
-			ub = optarg;
+		else if (c == 'n')
+			parse_only = 1;
+		else if (c == 'a' || c == 'b') {
+			if (parse_uid(optarg, c == 'a' ? &ua : &ub) != 0)
+				return (2);
+		}
 		else if (c == 'd')
 			dopt = optarg;
-		else {
-			printf("usage: uvm_owner_probe [-v] [-j (one JSON object per line)] [-a uidA] [-b uidB] [-d NODE (the GPU device file, default: the one /dev/nvidiaN)]\n");
+		else if (c == 'g') {
+			if (parse_gid(optarg) != 0)
+				return (2);
+		} else {
+			fprintf(stderr, "usage: uvm_owner_probe [-v] [-j (one JSON object per line)] [-n (check the options and stop; nothing is opened)] [-a uidA] [-b uidB] [-d NODE (the GPU device file, default: the one /dev/nvidiaN)] [-g gid (the group that owns the RM nodes; both users take it as their group)]\n");
 			return (2);
 		}
 	}
-	if (ua != NULL && ub != NULL && strcmp(ua, ub) == 0) {
-		printf("-a and -b must differ: the probe needs two users\n");
+	if (ua == ub) {	/* the numbers, not the words: 5 and 05 are one user */
+		fprintf(diag(), "-a and -b must differ: both are uid %u (the defaults are -a 65534 and -b 65533), and the probe needs two users: pass a different -a or -b\n", (unsigned)ua);
 		return (2);
 	}
+	if (parse_only)
+		return (0);
 	find_gpu_node(dopt);
 	if (geteuid() != 0) {
-		printf("run as root: the two users are made with setuid\n");
+		fprintf(diag(), "run as root: the two users are made with setuid\n");
 		return (2);
 	}
 	if (pipe(pa) != 0 || pipe(pb) != 0 || socketpair(AF_UNIX, SOCK_STREAM, 0, sp) != 0)

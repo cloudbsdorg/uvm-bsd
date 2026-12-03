@@ -45,6 +45,8 @@ PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin
 export PATH
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO=$(CDPATH= cd -- "$HERE/../.." && pwd)
+# the rule of the group of the RM nodes, shared with the stress script (tests/ioctl/rm_group.sh)
+. "$HERE/rm_group.sh"
 WORK=${GB10_WORK:?set GB10_WORK (the work root; nothing is written elsewhere)}
 SECS=${1:-60}
 OUT=$WORK/logs/uvm-2373-boot/$(date -u +%Y%m%dT%H%M%SZ)
@@ -205,6 +207,12 @@ T=$(mktemp -d "$WORK/tmp/owner-boot.XXXXXXXX") || exit 2
 trap 'rm -rf "$T"' EXIT
 
 dmesg > "$OUT/dmesg.before" 2>&1
+# the group of the RM nodes, read from the live /dev/nvidiactl (0660 since #2376): the two test users take it so they can attach
+NODE_GID=$(rm_node_group /dev/nvidiactl 2>"$OUT/group.err")
+if [ -z "$NODE_GID" ]; then
+	fail "the group of /dev/nvidiactl cannot be used: $(tr '\n' ' ' < "$OUT/group.err")"
+fi
+say "     RM node group: ${NODE_GID:-none} (passed to the probe and the race loops with -g)"
 cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/probe" "$REPO/tests/ioctl/uvm_owner_probe.c" || fail "cannot build the probe"
 cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/race" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread || fail "cannot build the race loops"
 
@@ -220,8 +228,8 @@ fi
 fstat 2>/dev/null | grep nvidiactl > "$OUT/fstat.before" || true
 
 # 2. the probe
-"$T/probe" -j ${PROBE_UID_A:+-a "$PROBE_UID_A"} ${PROBE_UID_B:+-b "$PROBE_UID_B"} ${GPU_NODE:+-d "$GPU_NODE"} > "$OUT/probe.jsonl" 2>&1; prc=$?
-[ "$prc" = 0 ] && say "ok   probe exit 0" || fail "probe exit $prc"
+"$T/probe" -j ${PROBE_UID_A:+-a "$PROBE_UID_A"} ${PROBE_UID_B:+-b "$PROBE_UID_B"} ${GPU_NODE:+-d "$GPU_NODE"} ${NODE_GID:+-g "$NODE_GID"} > "$OUT/probe.jsonl" 2> "$OUT/probe.err"; prc=$?
+[ "$prc" = 0 ] && say "ok   probe exit 0" || { fail "probe exit $prc"; head -3 "$OUT/probe.err" | while read -r l; do say "     $l"; done; }
 say "     probe rows: $(grep -c '"row"' "$OUT/probe.jsonl"), not ok: $(grep -c '"ok":false' "$OUT/probe.jsonl"), summaries: $(grep -c summary "$OUT/probe.jsonl")"
 neg=$(grep -c '"expected":"refused"' "$OUT/probe.jsonl"); pos=$(grep -c '"expected":"not refused"' "$OUT/probe.jsonl")
 neg_bad=$(grep '"expected":"refused"' "$OUT/probe.jsonl" | grep -vc '"refusal":true'); pos_bad=$(grep '"expected":"not refused"' "$OUT/probe.jsonl" | grep -c '"refusal":true')
@@ -241,7 +249,7 @@ if [ -s "$OUT/fstat.race" ]; then
 	say "RE-RUN another process holds /dev/nvidiactl: $(awk '{ print $2 "[" $3 "]" }' "$OUT/fstat.race" | sort -u | tr '\n' ' ')(fstat.race). The race loops free handles next to the victim's and are not started: stop those processes and run again"
 	rerun=1
 else
-	"$T/race" -j -t "$SECS" > "$OUT/race.jsonl" 2> "$OUT/race.err"; rrc=$?
+	"$T/race" -j -t "$SECS" ${NODE_GID:+-g "$NODE_GID"} > "$OUT/race.jsonl" 2> "$OUT/race.err"; rrc=$?
 	cat "$OUT/race.jsonl" "$OUT/race.err" >> "$OUT/result.txt"
 	loops=$(grep -c '"schema":"uvm-owner-race/1"' "$OUT/race.jsonl")
 	[ "$loops" = 5 ] && say "ok   five loops reported" || fail "$loops loops reported, expected 5 (exit $rrc; race.err has the reason)"
