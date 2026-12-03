@@ -56,7 +56,7 @@ Phases 0 and 1 of the specification's plan:
 | Replayable faults | fetched, attributed and cancelled (no managed memory yet); non-replayable faults reported to RM |
 | Managed memory | step 1: an mmap of a free address creates a managed range, CPU resident in zeroed system memory and mapped on every GPU (no fault servicing, no migration); it ends with the last unmap or the VA space, whichever is first |
 | Policies, migration, range groups | bookkeeping on managed ranges; on other addresses `NV_ERR_INVALID_ADDRESS` as the spec says |
-| Peer access, device P2P, access counters, tools trackers | later phases: `NV_ERR_NOT_SUPPORTED`, logged once |
+| Peer access, device P2P, access counters, tools trackers | later phases: `NV_ERR_NOT_SUPPORTED`, logged once; device P2P answers `NV_ERR_INSUFFICIENT_PERMISSIONS` first to a caller that does not own the client it names (the ownership check runs before the not-supported answer, for every user including root) |
 
 Locking, memory and logging (Track #2295):
 

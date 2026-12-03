@@ -29,6 +29,20 @@
 
 #include "nvidia_uvm_ioctl.h"
 
+/* the RM root client allocation, as tests/ioctl/uvm_owner_probe.c makes it (NVOS21_PARAMETERS of nvos.h, MIT) */
+#define	NV_IOCTL_MAGIC		'F'
+#define	NV_ESC_RM_ALLOC		0x2B
+#define	NV01_ROOT		0x0
+typedef struct {
+	NvU32	hRoot;
+	NvU32	hObjectParent;
+	NvU32	hObjectNew;
+	NvU32	hClass;
+	NvU64	pAllocParms __attribute__((aligned(8)));
+	NvU32	paramsSize;
+	NvU32	status;
+} suite_nvos21;
+
 static int verbose;
 static int fails, passes;
 
@@ -376,10 +390,42 @@ test_ranges(void)
 	r = uvm_ioctl(fd, UVM_REGISTER_GPU, &rg);
 	CHECK(r == 0 && rg.rmStatus == NV_ERR_GPU_UUID_NOT_FOUND, "REGISTER_GPU with an unknown UUID: GPU_UUID_NOT_FOUND (%#x)",
 	    rg.rmStatus);
-	/* device P2P: not supported on this platform */
+	/*
+	 * device P2P carries an rmCtrlFd and a client handle, so the ownership check (Track #2373) runs before the
+	 * not-supported answer, for every caller, root included.  This first call names descriptor -1 and handle 0 (not
+	 * descriptor 0, which would be stdin), so it owns no RM client and gets INSUFFICIENT_PERMISSIONS.  The next block
+	 * allocates a client and gets NOT_SUPPORTED; tests/ioctl/uvm_owner_probe.c and tests/client_owner_glue_test.sh
+	 * cover both answers as well.
+	 */
 	memset(&p2p, 0, sizeof(p2p));
+	p2p.rmCtrlFd = -1;
 	r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
-	CHECK(r == 0 && p2p.rmStatus == NV_ERR_NOT_SUPPORTED, "ALLOC_DEVICE_P2P: NOT_SUPPORTED (%#x)", p2p.rmStatus);
+	CHECK(r == 0 && p2p.rmStatus == NV_ERR_INSUFFICIENT_PERMISSIONS,
+	    "ALLOC_DEVICE_P2P with no owned RM client: INSUFFICIENT_PERMISSIONS (%#x)", p2p.rmStatus);
+	/* the same request with a client this test owns (this suite runs with the RM loaded, so /dev/nvidiactl must open): the ownership check passes, the answer is NOT_SUPPORTED */
+	{
+		suite_nvos21 a21;
+		int ctl = open("/dev/nvidiactl", O_RDWR);
+
+		CHECK(ctl >= 0, "open /dev/nvidiactl for an owned RM client (errno %d; is the nvidia RM module loaded?)", errno);
+		if (ctl >= 0) {
+			memset(&a21, 0, sizeof(a21));
+			a21.hClass = NV01_ROOT;
+			r = ioctl(ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_ALLOC, suite_nvos21), &a21);
+			CHECK(r == 0 && a21.status == 0, "RM root client allocated on nvidiactl (ioctl %d, status %#x)", r, a21.status);
+			if (r == 0 && a21.status == 0) {
+				memset(&p2p, 0, sizeof(p2p));
+				p2p.rmCtrlFd = ctl;
+				p2p.hClient = a21.hObjectNew;
+				p2p.hMemory = a21.hObjectNew + 1;	/* a fresh handle in the client's range; never reached, the call is not supported */
+				p2p.length = 0x10000;		/* any page-aligned length */
+				r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
+				CHECK(r == 0 && p2p.rmStatus == NV_ERR_NOT_SUPPORTED,
+				    "ALLOC_DEVICE_P2P with an owned RM client: NOT_SUPPORTED (%#x)", p2p.rmStatus);
+			}
+			close(ctl);
+		}
+	}
 	/* zombie cleanup always NV_OK */
 	memset(&zr, 0xff, sizeof(zr));
 	r = uvm_ioctl(fd, UVM_CLEAN_UP_ZOMBIE_RESOURCES, &zr);
