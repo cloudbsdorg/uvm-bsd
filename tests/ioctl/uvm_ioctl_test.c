@@ -376,10 +376,16 @@ test_ranges(void)
 	r = uvm_ioctl(fd, UVM_REGISTER_GPU, &rg);
 	CHECK(r == 0 && rg.rmStatus == NV_ERR_GPU_UUID_NOT_FOUND, "REGISTER_GPU with an unknown UUID: GPU_UUID_NOT_FOUND (%#x)",
 	    rg.rmStatus);
-	/* device P2P: not supported on this platform */
+	/*
+	 * device P2P carries an rmCtrlFd and a client handle, so the ownership check (Track #2373) runs before the
+	 * not-supported answer, for every caller, root included: zeroed parameters name fd 0 and handle 0, which own
+	 * no RM client, so this suite (it allocates no client) gets INSUFFICIENT_PERMISSIONS.  NOT_SUPPORTED for a
+	 * caller that does own its client is checked by tests/ioctl/uvm_owner_probe.c and tests/client_owner_glue_test.sh.
+	 */
 	memset(&p2p, 0, sizeof(p2p));
 	r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
-	CHECK(r == 0 && p2p.rmStatus == NV_ERR_NOT_SUPPORTED, "ALLOC_DEVICE_P2P: NOT_SUPPORTED (%#x)", p2p.rmStatus);
+	CHECK(r == 0 && p2p.rmStatus == NV_ERR_INSUFFICIENT_PERMISSIONS,
+	    "ALLOC_DEVICE_P2P with no owned RM client: INSUFFICIENT_PERMISSIONS (%#x)", p2p.rmStatus);
 	/* zombie cleanup always NV_OK */
 	memset(&zr, 0xff, sizeof(zr));
 	r = uvm_ioctl(fd, UVM_CLEAN_UP_ZOMBIE_RESOURCES, &zr);
