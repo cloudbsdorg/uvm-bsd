@@ -403,21 +403,63 @@ model_plant() {	# model_plant <name> <sed>
 	fi
 	if "$T/m-$1/t" >/dev/null 2>&1; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
-# the -g option of the probe and the race loops (the group that owns the RM nodes): a malformed gid is refused
-cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/probe-g" "$REPO/tests/ioctl/uvm_owner_probe.c" 2> "$T/probe-g.err" && cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/race-g" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread 2>> "$T/probe-g.err" || { echo "FAIL the probe or the race loops do not build: $(head -3 "$T/probe-g.err")"; rc=1; }
-if [ -x "$T/probe-g" ] && [ -x "$T/race-g" ]; then
-	_r1=0; _r2=0
-	"$T/probe-g" -g abc > "$T/probe-g.out" 2>&1 || _r1=$?
-	"$T/race-g" -g abc > "$T/race-g.out" 2>&1 || _r2=$?
-	_r3=0; _r4=0
-	"$T/probe-g" -g 4294967296 > "$T/probe-g2.out" 2>&1 || _r3=$?
-	"$T/race-g" -g 4294967296 > "$T/race-g2.out" 2>&1 || _r4=$?
-	if [ "$_r3" = 2 ] && grep -q "not a usable gid" "$T/probe-g2.out" && [ "$_r4" != 0 ] && grep -q "not a usable gid" "$T/race-g2.out"; then echo "ok   a gid that does not fit gid_t is refused (it would wrap to the root group)"; else echo "FAIL -g 4294967296: probe exit $_r3 race exit $_r4"; rc=1; fi
-	if [ "$_r1" = 2 ] && grep -q "not a usable gid" "$T/probe-g.out"; then echo "ok   the probe refuses -g abc"; else echo "FAIL the probe on -g abc: exit $_r1: $(cat "$T/probe-g.out")"; rc=1; fi
-	if [ "$_r2" != 0 ] && grep -q "not a usable gid" "$T/race-g.out"; then echo "ok   the race loops refuse -g abc"; else echo "FAIL the race loops on -g abc: exit $_r2: $(cat "$T/race-g.out")"; rc=1; fi
-fi
 model_plant verdict-ignores-owner 's/return (owner_status == NV_OK ? NV_OK : NV_ERR_INSUFFICIENT_PERMISSIONS);/return (NV_OK);/'
 model_plant verdict-ignores-fget 's/if (fget_error != 0)/if (0)/'
 model_plant never-needed 's/return (hClient != 0 || hSmcPartRef != 0);/return (false);/'
 model_plant others-unchecked 's/^\treturn (true);/\treturn (false);/'
+# the options of the probe and the race loops (Track #2363): -g (the group of the RM nodes) and -t are one rule, a whole
+# decimal number inside a range (tests/ioctl/uvm_owner_args.h); gid 0 (the root group) is refused like uid 0; the groups,
+# then the gid, then the uid are dropped, in that order.  Every refusal must come from the option parser, before anything
+# else runs and before any device is touched: the race gets a loop number that does not exist, the probe uid 0.
+gid_prog() {	# gid_prog <dir>: builds the probe and the race loops from the copies in <dir>
+	cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I "$1" -I "$REPO/sys" -o "$1/probe" "$1/uvm_owner_probe.c" 2> "$1/err" &&
+	    cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I "$1" -I "$REPO/sys" -o "$1/race" "$1/uvm_owner_race.c" -lpthread 2>> "$1/err"
+}
+gid_checks() {	# gid_checks <dir>: prints one line per check that fails; nothing when all pass
+	_d=$1
+	for _v in '' -1 0 abc 12abc 4294967296 99999999999999999999 ' 5' +5 0x10; do
+		_rc=0; "$_d/probe" -g "$_v" -a 0 -b 0 > "$_d/o" 2> "$_d/e" || _rc=$?
+		[ "$_rc" = 2 ] && grep -q "not a usable gid: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] || echo "the probe does not refuse -g '$_v' on its own (exit $_rc)"
+		_rc=0; "$_d/race" -g "$_v" 99 > "$_d/o" 2> "$_d/e" || _rc=$?
+		[ "$_rc" = 2 ] && grep -q "not a usable gid: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] && ! grep -q 'unknown loop' "$_d/e" || echo "the race loops do not refuse -g '$_v' before anything else (exit $_rc)"
+	done
+	for _v in '' -1 0 10abc 0x10 ' 5' 86401 99999999999999999999; do
+		_rc=0; "$_d/race" -t "$_v" 99 > "$_d/o" 2> "$_d/e" || _rc=$?
+		[ "$_rc" = 2 ] && grep -q "not a usable -t: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] && ! grep -q 'unknown loop' "$_d/e" || echo "the race loops do not refuse -t '$_v' (exit $_rc)"
+	done
+	_rc=0; "$_d/race" -g 1 -t 5 99 > "$_d/o" 2> "$_d/e" || _rc=$?
+	{ [ "$_rc" = 2 ] && grep -q 'unknown loop' "$_d/e" && ! grep -q 'not a usable' "$_d/e"; } || echo "the race loops refuse a valid -g 1 -t 5 (exit $_rc)"
+	if [ "$(id -u)" != 0 ]; then	# as root the probe would go on to its own work: only an unprivileged run proves the option alone
+		_rc=0; "$_d/probe" -g 1 -a 0 -b 0 > "$_d/o" 2> "$_d/e" || _rc=$?
+		grep -q 'not a usable gid' "$_d/o" "$_d/e" && echo "the probe refuses a valid -g 1"
+	fi
+	_rc=0; "$_d/race" -g 4294967294 99 > "$_d/o" 2> "$_d/e" || _rc=$?
+	grep -q 'not a usable gid' "$_d/e" && echo "the race loops refuse the largest gid, 4294967294"
+	grep -q 'if (setgroups(0, NULL) != 0 || setgid([^;]*) != 0 || setuid(u) != 0) {' "$_d/uvm_owner_probe.c" || echo "the probe does not drop the groups, then the gid, then the uid, in that order"
+	grep -q 'if (setgroups(0, NULL) != 0 || setgid(gid) != 0 || setuid(uid) != 0) {' "$_d/uvm_owner_race.c" || echo "the race loops do not drop the groups, then the gid, then the uid, in that order"
+	return 0
+}
+GD=$T/gid-ok
+mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$GD/"
+if ! gid_prog "$GD"; then echo "FAIL the probe or the race loops do not build with -Wall -Wextra -Werror: $(head -3 "$GD/err")"; rc=1
+elif [ -z "$(gid_checks "$GD")" ]; then echo "ok   -g and -t: empty, negative, junk, gid 0 and out-of-range values are refused by the parser; a valid one is not; the drop order is pinned"
+else echo "FAIL the -g and -t options:"; gid_checks "$GD"; rc=1; fi
+gid_plant() {	# gid_plant <name> <file> <sed>
+	_p=$T/gid-$1
+	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$_p/"
+	sed -e "$3" "$REPO/tests/ioctl/$2" > "$_p/$2"
+	if cmp -s "$REPO/tests/ioctl/$2" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	if ! gid_prog "$_p"; then echo "FAIL plant $1 does not build: $(head -3 "$_p/err")"; rc=1; return; fi
+	if [ -z "$(gid_checks "$_p")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+}
+gid_plant args-accept-empty uvm_owner_args.h 's/!isdigit((unsigned char)\*arg)/0/'
+gid_plant args-accept-zero uvm_owner_args.h 's/ || v < lo/ || (v < lo \&\& 0)/'
+gid_plant args-no-upper-bound uvm_owner_args.h 's/ || v > hi/ || (v > hi \&\& 0)/'
+gid_plant args-gid-zero-ok uvm_owner_args.h 's/define	UVM_OWNER_GID_MIN	1LL/define	UVM_OWNER_GID_MIN	0LL/'
+gid_plant probe-continues-after-bad-gid uvm_owner_probe.c '/parse_gid(optarg) != 0/{n;s/return (2);/(void)0;/;}'
+gid_plant race-continues-after-bad-gid uvm_owner_race.c '/not a usable gid/{n;s/return (-1);/(void)0;/;}'
+gid_plant race-continues-after-bad-t uvm_owner_race.c '/not a usable -t/{n;s/return (-1);/(void)0;/;}'
+gid_plant probe-setuid-before-setgid uvm_owner_probe.c 's/setgid(\(.*\)) != 0 || setuid(u) != 0/setuid(u) != 0 || setgid(\1) != 0/'
+gid_plant race-setuid-before-setgid uvm_owner_race.c 's/setgid(gid) != 0 || setuid(uid) != 0/setuid(uid) != 0 || setgid(gid) != 0/'
+gid_plant probe-keeps-groups uvm_owner_probe.c 's/setgroups(0, NULL) != 0 || //'
 exit $rc

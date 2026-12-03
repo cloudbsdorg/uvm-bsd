@@ -567,7 +567,10 @@ if [ "$OWNER_RACE" -gt 0 ]; then
 	# the client ownership race loops: liveness in the program, leftovers here
 	kernlog > "$T/kernlog.before" 2>/dev/null
 	if cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/uvm_owner_race" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread 2>"$T/race.cc"; then
-		doas "$T/uvm_owner_race" -j -t "$OWNER_RACE" >"$LOGDIR/owner-race.jsonl" 2>&1 || { log "FAIL: the ownership race loops failed (see owner-race.jsonl)"; RESULT=1; }
+		# the two dropped users take the group of the RM nodes (read from the live node; never the root group)
+		NODE_GID=$(stat -f %g /dev/nvidiactl 2>/dev/null)
+		case "$NODE_GID" in ''|*[!0-9]*|0) log "the group of /dev/nvidiactl is unreadable or 0: the race users get no -g and may not attach"; NODE_GID= ;; esac
+		doas "$T/uvm_owner_race" -j -t "$OWNER_RACE" ${NODE_GID:+-g "$NODE_GID"} >"$LOGDIR/owner-race.jsonl" 2>"$LOGDIR/owner-race.err" || { log "FAIL: the ownership race loops failed (see owner-race.jsonl, owner-race.err)"; RESULT=1; }
 		if ps -axo pid,wchan,comm | grep -q '[n]vcobusy'; then
 			log "FAIL: a thread sleeps in nvcobusy after the race loops (a leaked hold)"
 			RESULT=1

@@ -34,7 +34,9 @@
  * re-run, not a pass.
  *
  *   cc -I sys -o uvm_owner_race tests/ioctl/uvm_owner_race.c -lpthread
- *   ./uvm_owner_race [-j] [-t seconds] [1|2|3|4|5 ...]     (root, for loops 3, 4 and 5)
+ *   ./uvm_owner_race [-j] [-t seconds] [-g gid] [1|2|3|4|5 ...]     (root, for loops 3, 4 and 5)
+ *   -g gid: the group both dropped users take (the group that owns /dev/nvidiactl and the other RM nodes, mode 0660);
+ *   without it each user's uid is its gid, which only works where the nodes are open to everyone
  */
 #include <sys/types.h>
 #include <sys/ioctl.h>
@@ -54,6 +56,7 @@
 #include <unistd.h>
 
 #include "nvidia_uvm_ioctl.h"
+#include "uvm_owner_args.h"
 
 #define	NV_IOCTL_MAGIC		'F'
 #define	NV_ESC_RM_FREE		0x29
@@ -372,12 +375,19 @@ loop2(void)
 }
 
 /* the group that owns the RM nodes (-g), which both users take; -1: each user's uid is its gid, as before */
-static long access_gid = -1;
+static long long access_gid = -1;
 
 static int
 become(unsigned uid)
 {
-	return (setgroups(0, NULL) != 0 || setgid(access_gid >= 0 ? (gid_t)access_gid : (gid_t)uid) != 0 || setuid(uid) != 0 ? -1 : 0);
+	gid_t gid = access_gid >= 0 ? (gid_t)access_gid : (gid_t)uid;
+
+	/* the order matters: the groups and the gid go while the process is still root, then the uid */
+	if (setgroups(0, NULL) != 0 || setgid(gid) != 0 || setuid(uid) != 0) {
+		fprintf(stderr, "cannot become uid %u (gid %lu): %s\n", uid, (unsigned long)gid, strerror(errno));
+		return (-1);
+	}
+	return (0);
 }
 
 struct shared {
@@ -651,40 +661,39 @@ watchdog(int sig)
 	_exit(3);
 }
 
+/* the refusals of the options go to stderr: in -j mode stdout holds only JSON lines */
 static int
 parse_args(int argc, char **argv)
 {
 	int c, i;
+	long long v;
 
 	while ((c = getopt(argc, argv, "jt:g:")) != -1) {
 		if (c == 'j')
 			json = 1;
-		else if (c == 't')
-			seconds = atoi(optarg);
-		else if (c == 'g') {
-			char *ge;
-
-			access_gid = strtol(optarg, &ge, 10);
-			if (*optarg == '\0' || *ge != '\0' || access_gid < 0 || (long)(gid_t)access_gid != access_gid) {
-				printf("not a usable gid: '%s'\n", optarg);
+		else if (c == 't') {
+			if (uvm_owner_parse_num(optarg, 1, 86400, &v) != 0) {
+				fprintf(stderr, "not a usable -t: '%s' (whole seconds, 1 to 86400)\n", optarg);
+				return (-1);
+			}
+			seconds = (int)v;
+		} else if (c == 'g') {
+			if (uvm_owner_parse_num(optarg, UVM_OWNER_GID_MIN, UVM_OWNER_GID_MAX, &access_gid) != 0) {
+				fprintf(stderr, "not a usable gid: '%s' (a whole number from 1 to 4294967294: the root group is refused)\n", optarg);
 				return (-1);
 			}
 		} else
 			goto usage;
 	}
-	if (seconds < 1) {
-		printf("-t must be at least 1\n");
-		return (-1);
-	}
 	for (i = optind; i < argc; i++) {
-		if (atoi(argv[i]) < 1 || atoi(argv[i]) > NLOOPS) {
-			printf("unknown loop '%s' (1 to %d)\n", argv[i], NLOOPS);
+		if (uvm_owner_parse_num(argv[i], 1, NLOOPS, &v) != 0) {
+			fprintf(stderr, "unknown loop '%s' (1 to %d)\n", argv[i], NLOOPS);
 			return (-1);
 		}
 	}
 	return (0);
 usage:
-	printf("usage: uvm_owner_race [-j] [-t seconds] [-g gid (the group that owns the RM nodes)] [1|2|3|4|5 ...]\n");
+	fprintf(stderr, "usage: uvm_owner_race [-j] [-t seconds] [-g gid (the group that owns the RM nodes)] [1|2|3|4|5 ...]\n");
 	return (-1);
 }
 

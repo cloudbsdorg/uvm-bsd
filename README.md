@@ -198,8 +198,11 @@ only from the process that holds the `/dev/nvidiactl` file the client was alloca
   kit is `tests/ioctl/run_owner_boot.sh` (self-recording: the two-user probe
   `tests/ioctl/uvm_owner_probe.c` with `-j` JSON rows, the race loops
   `tests/ioctl/uvm_owner_race.c`, leftover checks, the CUDA vecadd run (Linux-only, a last resort, reported as info and never a verdict: it needs CUDA_PROG, the program the wrapper runs); run as root with
-  both modules loaded). `tests/stress/uvm_stress.sh -O SECONDS` adds the race loops to the stress
-  run. Track #2373.
+  both modules loaded). The probe and the race loops drop to two unprivileged users that both take
+  the group of the RM nodes (`-g GID`; the boot script and the stress run read it from the live
+  `/dev/nvidiactl`, mode 0660; gid 0 is refused, as uid 0 is; `-t` takes whole seconds; a refusal
+  goes to stderr, stdout holds only JSON lines). `tests/stress/uvm_stress.sh -O SECONDS` adds the
+  race loops to the stress run. Track #2373, #2363.
 - **One-shot test boot:** `tests/ioctl/testboot/make-be.sh` builds a boot environment named
   `nvidia-client-owner-test-<date>-<n>` from the staged modules (`-m DIR`, hash list
   `SHA256-v6.txt`, the kit generation: nvidia.ko is the v6 build with the #2417 fix, the other three modules are the unchanged v5 builds; each module is checked against its full 64-digit hash, as staged and again as
