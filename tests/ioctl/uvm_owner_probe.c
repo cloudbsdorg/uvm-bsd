@@ -10,6 +10,8 @@
  *   cc -I sys -o uvm_owner_probe tests/ioctl/uvm_owner_probe.c
  *   (as root, with nvidia.ko and nvidia-uvm.ko loaded; needs no GPU registration)
  *   ./uvm_owner_probe [-v] [-j] [-a uidA] [-b uidB]     (defaults 65534 and 65533; -j: one JSON object per row)
+ *   -g gid: the group both users take (the group that owns /dev/nvidiactl and the other RM nodes, mode 0660: a user outside it
+ *   cannot attach); without it each user's uid is its gid, which only works where the nodes are open to everyone
  *
  * Each user, in its own process (supplementary groups dropped), opens /dev/nvidiactl
  * and /dev/nvidia-uvm, allocates an RM client (NV01_ROOT_CLIENT, the RM assigns the
@@ -385,6 +387,26 @@ attack(const char *who, struct side *me, NvU32 other_client, int passed_fd)
 		close(devfd);
 }
 
+/*
+ * The group both users take instead of their own gid (-g): the group that owns /dev/nvidiactl and the other RM nodes,
+ * which the driver requires of a credential that attaches (mode 0660, no longer 0666). -1: the uid is used as the gid, as before.
+ */
+static long access_gid = -1;
+
+/* -g: a number that fits gid_t (a larger one would wrap, possibly to the root group) */
+static int
+parse_gid(const char *arg)
+{
+	char *end;
+
+	access_gid = strtol(arg, &end, 10);
+	if (*arg == '\0' || *end != '\0' || access_gid < 0 || (long)(gid_t)access_gid != access_gid) {
+		printf("not a usable gid: '%s'\n", arg);
+		return (-1);
+	}
+	return (0);
+}
+
 static int
 become(const char *arg, uid_t def)
 {
@@ -399,7 +421,7 @@ become(const char *arg, uid_t def)
 		}
 	}
 
-	if (setgroups(0, NULL) != 0 || setgid(u) != 0 || setuid(u) != 0) {
+	if (setgroups(0, NULL) != 0 || setgid(access_gid >= 0 ? (gid_t)access_gid : (gid_t)u) != 0 || setuid(u) != 0) {
 		printf("cannot become uid %u: %s\n", (unsigned)u, strerror(errno));
 		return (-1);
 	}
@@ -528,7 +550,7 @@ main(int argc, char **argv)
 	int pa[2], pb[2], sp[2], c;
 	pid_t pid;
 
-	while ((c = getopt(argc, argv, "vja:b:d:")) != -1) {
+	while ((c = getopt(argc, argv, "vja:b:d:g:")) != -1) {
 		if (c == 'v')
 			verbose = 1;
 		else if (c == 'j')
@@ -539,8 +561,11 @@ main(int argc, char **argv)
 			ub = optarg;
 		else if (c == 'd')
 			dopt = optarg;
-		else {
-			printf("usage: uvm_owner_probe [-v] [-j (one JSON object per line)] [-a uidA] [-b uidB] [-d NODE (the GPU device file, default: the one /dev/nvidiaN)]\n");
+		else if (c == 'g') {
+			if (parse_gid(optarg) != 0)
+				return (2);
+		} else {
+			printf("usage: uvm_owner_probe [-v] [-j (one JSON object per line)] [-a uidA] [-b uidB] [-d NODE (the GPU device file, default: the one /dev/nvidiaN)] [-g gid (the group that owns the RM nodes; both users take it as their group)]\n");
 			return (2);
 		}
 	}

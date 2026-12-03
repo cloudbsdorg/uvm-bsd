@@ -403,6 +403,19 @@ model_plant() {	# model_plant <name> <sed>
 	fi
 	if "$T/m-$1/t" >/dev/null 2>&1; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
+# the -g option of the probe and the race loops (the group that owns the RM nodes): a malformed gid is refused
+cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/probe-g" "$REPO/tests/ioctl/uvm_owner_probe.c" 2> "$T/probe-g.err" && cc -std=c11 -D_DEFAULT_SOURCE -I "$REPO/sys" -o "$T/race-g" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread 2>> "$T/probe-g.err" || { echo "FAIL the probe or the race loops do not build: $(head -3 "$T/probe-g.err")"; rc=1; }
+if [ -x "$T/probe-g" ] && [ -x "$T/race-g" ]; then
+	_r1=0; _r2=0
+	"$T/probe-g" -g abc > "$T/probe-g.out" 2>&1 || _r1=$?
+	"$T/race-g" -g abc > "$T/race-g.out" 2>&1 || _r2=$?
+	_r3=0; _r4=0
+	"$T/probe-g" -g 4294967296 > "$T/probe-g2.out" 2>&1 || _r3=$?
+	"$T/race-g" -g 4294967296 > "$T/race-g2.out" 2>&1 || _r4=$?
+	if [ "$_r3" = 2 ] && grep -q "not a usable gid" "$T/probe-g2.out" && [ "$_r4" != 0 ] && grep -q "not a usable gid" "$T/race-g2.out"; then echo "ok   a gid that does not fit gid_t is refused (it would wrap to the root group)"; else echo "FAIL -g 4294967296: probe exit $_r3 race exit $_r4"; rc=1; fi
+	if [ "$_r1" = 2 ] && grep -q "not a usable gid" "$T/probe-g.out"; then echo "ok   the probe refuses -g abc"; else echo "FAIL the probe on -g abc: exit $_r1: $(cat "$T/probe-g.out")"; rc=1; fi
+	if [ "$_r2" != 0 ] && grep -q "not a usable gid" "$T/race-g.out"; then echo "ok   the race loops refuse -g abc"; else echo "FAIL the race loops on -g abc: exit $_r2: $(cat "$T/race-g.out")"; rc=1; fi
+fi
 model_plant verdict-ignores-owner 's/return (owner_status == NV_OK ? NV_OK : NV_ERR_INSUFFICIENT_PERMISSIONS);/return (NV_OK);/'
 model_plant verdict-ignores-fget 's/if (fget_error != 0)/if (0)/'
 model_plant never-needed 's/return (hClient != 0 || hSmcPartRef != 0);/return (false);/'

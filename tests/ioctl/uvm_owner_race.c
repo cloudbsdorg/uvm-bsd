@@ -371,10 +371,13 @@ loop2(void)
 	return (atomic_load(&last_bad));
 }
 
+/* the group that owns the RM nodes (-g), which both users take; -1: each user's uid is its gid, as before */
+static long access_gid = -1;
+
 static int
 become(unsigned uid)
 {
-	return (setgroups(0, NULL) != 0 || setgid(uid) != 0 || setuid(uid) != 0 ? -1 : 0);
+	return (setgroups(0, NULL) != 0 || setgid(access_gid >= 0 ? (gid_t)access_gid : (gid_t)uid) != 0 || setuid(uid) != 0 ? -1 : 0);
 }
 
 struct shared {
@@ -653,12 +656,20 @@ parse_args(int argc, char **argv)
 {
 	int c, i;
 
-	while ((c = getopt(argc, argv, "jt:")) != -1) {
+	while ((c = getopt(argc, argv, "jt:g:")) != -1) {
 		if (c == 'j')
 			json = 1;
 		else if (c == 't')
 			seconds = atoi(optarg);
-		else
+		else if (c == 'g') {
+			char *ge;
+
+			access_gid = strtol(optarg, &ge, 10);
+			if (*optarg == '\0' || *ge != '\0' || access_gid < 0 || (long)(gid_t)access_gid != access_gid) {
+				printf("not a usable gid: '%s'\n", optarg);
+				return (-1);
+			}
+		} else
 			goto usage;
 	}
 	if (seconds < 1) {
@@ -673,7 +684,7 @@ parse_args(int argc, char **argv)
 	}
 	return (0);
 usage:
-	printf("usage: uvm_owner_race [-j] [-t seconds] [1|2|3|4|5 ...]\n");
+	printf("usage: uvm_owner_race [-j] [-t seconds] [-g gid (the group that owns the RM nodes)] [1|2|3|4|5 ...]\n");
 	return (-1);
 }
 
