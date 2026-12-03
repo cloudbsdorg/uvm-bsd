@@ -28,7 +28,7 @@ for src in "$REPO"/tests/unit/*_test.c; do
 	core_device_test)	extra="$REPO/sys/core/uvm_core_device.c -lpthread" ;;
 	esac
 	# shellcheck disable=SC2086
-	if ! cc -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -o "$T/$name" "$src" $extra; then
+	if ! cc -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -I "$REPO/tests/ioctl" -o "$T/$name" "$src" $extra; then
 		echo "FAIL $name: does not compile"
 		rc=1
 		continue
@@ -39,7 +39,7 @@ for src in "$REPO"/tests/unit/*_test.c; do
 		echo "FAIL $name"
 		rc=1
 	fi
-	if cc -target x86_64-unknown-freebsd16.0 -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -fsyntax-only "$src"; then
+	if cc -target x86_64-unknown-freebsd16.0 -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -I "$REPO/tests/ioctl" -fsyntax-only "$src"; then
 		echo "ok   $name (amd64 syntax)"
 	else
 		echo "FAIL $name (amd64 syntax)"

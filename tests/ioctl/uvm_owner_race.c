@@ -57,19 +57,12 @@
 
 #include "nvidia_uvm_ioctl.h"
 #include "uvm_owner_args.h"
+#include "uvm_rm_client.h"
 
-#define	NV_IOCTL_MAGIC		'F'
 #define	NV_ESC_RM_FREE		0x29
-#define	NV_ESC_RM_ALLOC		0x2B
 #define	NV_ESC_RM_MAP_MEMORY	0x4E
-#define	NV01_ROOT_CLIENT	0x41
 
 typedef struct { NvU32 hRoot, hObjectParent, hObjectOld, status; } race_nvos00;
-typedef struct {
-	NvU32 hRoot, hObjectParent, hObjectNew, hClass;
-	NvU64 pAllocParms __attribute__((aligned(8)));
-	NvU32 paramsSize, status;
-} race_nvos21;
 typedef struct {
 	NvU32 hClient, hDevice, hMemory;
 	NvU64 offset __attribute__((aligned(8)));
@@ -81,7 +74,7 @@ typedef struct { race_nvos33 params; int fd; } race_nvos33_fd;
 
 #define	NLOOPS	5	/* the loops below; the watchdog, the range check and the usage text count them from here */
 static int argc_saved;
-static char **argv_saved;
+static unsigned loop_mask;	/* the loops named on the command line, as parse_args validated them */
 static int json, seconds = 10;
 
 /*
@@ -103,13 +96,11 @@ static int uvm_ioctl(int fd, unsigned long raw, void *p) { return (ioctl(fd, UVM
 static NvU32
 rm_alloc_client(int ctl)
 {
-	race_nvos21 a;
+	NvU32 client;
 
-	memset(&a, 0, sizeof(a));
-	a.hClass = NV01_ROOT_CLIENT;
-	if (ioctl(ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_ALLOC, race_nvos21), &a) != 0 || a.status != 0)
+	if (uvm_rm_alloc_client(ctl, UVM_RM_CLASS_ROOT_CLIENT, &client, NULL) != 0)
 		return (0);
-	return (a.hObjectNew);
+	return (client);
 }
 
 #define	FREE_NONE	0	/* no client there (or the free failed some other way) */
@@ -121,7 +112,7 @@ rm_free_client(int ctl, NvU32 h)
 {
 	race_nvos00 f = { h, h, h, 0 };
 
-	if (ioctl(ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_FREE, race_nvos00), &f) != 0)
+	if (ioctl(ctl, _IOWR(UVM_RM_IOCTL_MAGIC, NV_ESC_RM_FREE, race_nvos00), &f) != 0)
 		return (errno == EPERM ? FREE_REFUSED : FREE_NONE);
 	if (f.status == NV_ERR_INSUFFICIENT_PERMISSIONS)
 		return (FREE_REFUSED);
@@ -258,7 +249,7 @@ t_map_close(void *arg)
 		memset(&m, 0, sizeof(m));
 		m.params.hClient = atomic_load(&cur_handle);
 		m.fd = fd;
-		(void)ioctl(c->ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_MAP_MEMORY, race_nvos33_fd), &m);
+		(void)ioctl(c->ctl, _IOWR(UVM_RM_IOCTL_MAGIC, NV_ESC_RM_MAP_MEMORY, race_nvos33_fd), &m);
 		atomic_fetch_add(&iters_a, 1);
 		atomic_fetch_add(&progress, 1);
 	}
@@ -380,7 +371,8 @@ static long long access_gid = -1;
 static int
 become(unsigned uid)
 {
-	gid_t gid = access_gid >= 0 ? (gid_t)access_gid : (gid_t)uid;
+	/* the group the users take: the one given with -g, or their own uid; never the root group */
+	gid_t gid = uvm_owner_take_gid(access_gid, uid);
 
 	/* the order matters: the groups and the gid go while the process is still root, then the uid */
 	if (setgroups(0, NULL) != 0 || setgid(gid) != 0 || setuid(uid) != 0) {
@@ -690,6 +682,7 @@ parse_args(int argc, char **argv)
 			fprintf(stderr, "unknown loop '%s' (1 to %d)\n", argv[i], NLOOPS);
 			return (-1);
 		}
+		loop_mask |= 1u << (v - 1);	/* the number, as it was validated: nothing is parsed twice */
 	}
 	return (0);
 usage:
@@ -713,14 +706,9 @@ run_loop(int which)
 static int
 wanted_loop(int c)
 {
-	int i;
-
 	if (optind >= argc_saved)	/* no loop number named: all of them */
 		return (1);
-	for (i = optind; i < argc_saved; i++)
-		if (atoi(argv_saved[i]) == c)
-			return (1);
-	return (0);
+	return ((loop_mask & (1u << (c - 1))) != 0);
 }
 
 static int
@@ -739,7 +727,6 @@ main(int argc, char **argv)
 	int c, r, rc = 0, ran = 0;
 
 	argc_saved = argc;
-	argv_saved = argv;
 	if (parse_args(argc, argv) != 0)
 		return (2);
 	signal(SIGALRM, watchdog);

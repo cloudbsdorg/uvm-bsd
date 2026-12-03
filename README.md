@@ -269,7 +269,12 @@ From a one-shot boot environment, as root:
    "loaded: /dev/nvidia-uvm and /dev/nvidia-uvm-tools"; `ls -l /dev/nvidia-uvm*`
    shows mode 0666.
 4. As a user: `cc -I sys -o uvm_ioctl_test tests/ioctl/uvm_ioctl_test.c &&
-   ./uvm_ioctl_test -v` (test plan section 1; needs no GPU).
+   ./uvm_ioctl_test -v` (test plan section 1; needs no GPU).  One row of the suite needs
+   `/dev/nvidiactl`, which is mode 0660 and owned by one group: a caller outside that group (an
+   ordinary user who is not a member of it) sees that row skipped (a `SKIP` line with the reason),
+   and the rest of the suite runs as the invoking user.  As root, or as a member of the group, the
+   row runs.  If `/dev/nvidiactl` is missing (nvidia.ko is not loaded) the row fails and the suite
+   exits non-zero.
 5. `sysctl hw.nvidia_uvm.gpus` is empty until a process registers a GPU.
    Then, with the Linux libcuda under the Linuxulator (load `linux64` and
    `sys/linux/nvidia-uvm-linux.ko` first): `deviceQuery`

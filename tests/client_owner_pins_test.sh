@@ -415,10 +415,39 @@ gid_prog() {	# gid_prog <dir>: builds the probe and the race loops from the copi
 	cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I "$1" -I "$REPO/sys" -o "$1/probe" "$1/uvm_owner_probe.c" 2> "$1/err" &&
 	    cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I "$1" -I "$REPO/sys" -o "$1/race" "$1/uvm_owner_race.c" -lpthread 2>> "$1/err"
 }
+# the group the dropped users take: the one given with -g, or their own uid.  The rule is cut out of the header
+# and run on rows, so a mutation that made the fallback the root group (0, wheel: the group that owns /dev/mem)
+# is caught by the rule itself and not by the text around it.
+gid_rule() {	# gid_rule <header>: prints one line per problem
+	pin_strip "$1" > "$T/args.stripped"
+	awk '/^uvm_owner_take_gid\(/ { print "static gid_t"; p = 1 } p { print } p && /^}/ { exit }' "$T/args.stripped" > "$T/gid.fn"
+	[ -s "$T/gid.fn" ] || { echo "the header has no uvm_owner_take_gid: the group of the users is not decided in one place"; return; }
+	{ cat <<'CEOF'
+#include <sys/types.h>
+#include <stdio.h>
+CEOF
+	  cat "$T/gid.fn"
+	  cat <<'CEOF'
+#define	ROW(g, u, want) do { gid_t got = uvm_owner_take_gid(g, u); if (got != (gid_t)want) { printf("the group of uid %u is %u, wanted %u\n", u, (unsigned)got, (unsigned)want); bad = 1; } } while (0)
+int main(void)
+{
+	int bad = 0;
+
+	ROW(-1, 65534, 65534); ROW(-1, 65533, 65533); ROW(-1, 60001, 60001); ROW(44, 65534, 44); ROW(1, 65533, 1);
+	return (bad);
+}
+CEOF
+	} > "$T/gid.c"
+	if ! cc -std=c11 -Wall -Wextra -Werror -o "$T/gid" "$T/gid.c" 2> "$T/gid.err"; then
+		echo "the group rule does not compile as cut out: $(head -1 "$T/gid.err")"
+		return
+	fi
+	if ! "$T/gid" > "$T/gid.out" 2>&1; then echo "the group rule: $(head -2 "$T/gid.out" | tr '\n' ' ')"; fi
+}
 gid_checks() {	# gid_checks <dir>: prints one line per check that fails; nothing when all pass
 	_d=$1
 	for _v in '' -1 0 abc 12abc 4294967296 99999999999999999999 ' 5' +5 0x10; do
-		_rc=0; "$_d/probe" -g "$_v" -a 0 -b 0 > "$_d/o" 2> "$_d/e" || _rc=$?
+		_rc=0; "$_d/probe" -n -g "$_v" -a 1 -b 2 > "$_d/o" 2> "$_d/e" || _rc=$?
 		[ "$_rc" = 2 ] && grep -q "not a usable gid: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] || echo "the probe does not refuse -g '$_v' on its own (exit $_rc)"
 		_rc=0; "$_d/race" -g "$_v" 99 > "$_d/o" 2> "$_d/e" || _rc=$?
 		[ "$_rc" = 2 ] && grep -q "not a usable gid: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] && ! grep -q 'unknown loop' "$_d/e" || echo "the race loops do not refuse -g '$_v' before anything else (exit $_rc)"
@@ -429,32 +458,68 @@ gid_checks() {	# gid_checks <dir>: prints one line per check that fails; nothing
 	done
 	_rc=0; "$_d/race" -g 1 -t 5 99 > "$_d/o" 2> "$_d/e" || _rc=$?
 	{ [ "$_rc" = 2 ] && grep -q 'unknown loop' "$_d/e" && ! grep -q 'not a usable' "$_d/e"; } || echo "the race loops refuse a valid -g 1 -t 5 (exit $_rc)"
-	if [ "$(id -u)" != 0 ]; then	# as root the probe would go on to its own work: only an unprivileged run proves the option alone
-		_rc=0; "$_d/probe" -g 1 -a 0 -b 0 > "$_d/o" 2> "$_d/e" || _rc=$?
-		grep -q 'not a usable gid' "$_d/o" "$_d/e" && echo "the probe refuses a valid -g 1"
-	fi
+	# -a and -b are the same rule: from 1 to 4294967294.  0 is root, and 4294967295 is (uid_t)-1, which setuid takes for
+	# "no change" and which, as the fallback group, would read as the gid of -1.  The parser refuses them before the
+	# probe asks to be root, so this runs for any user.
+	for _v in '' 0 abc 4294967295 4294967296 -1 ' 5' 0x10; do
+		for _o in -a -b; do
+			_rc=0; "$_d/probe" -n "$_o" "$_v" > "$_d/o" 2> "$_d/e" || _rc=$?
+			[ "$_rc" = 2 ] && grep -q "not a usable uid: '$_v'" "$_d/e" && [ ! -s "$_d/o" ] || echo "the probe does not refuse $_o '$_v' on its own (exit $_rc)"
+		done
+	done
+	# the largest usable uid, twice: the parser takes both, and the probe then stops at "must differ", before it asks to
+	# be root, so no probe work runs here even as root (a valid pair would go on to open the RM node)
+	_rc=0; "$_d/probe" -n -j -a 4294967294 -b 4294967294 > "$_d/o" 2> "$_d/e" || _rc=$?
+	{ [ "$_rc" = 2 ] && grep -q 'must differ' "$_d/e" && ! grep -q 'not a usable uid' "$_d/e"; } || echo "the probe refuses the largest usable uid, 4294967294 (exit $_rc)"
+	# the two users are compared as numbers: 5 and 05 are one user, and so are an option and the default of the other
+	for _pair in "-a 5 -b 5" "-a 5 -b 05" "-a 005 -b 5" "-a 65533" "-b 65534"; do
+		_rc=0; "$_d/probe" -n -j $_pair > "$_d/o" 2> "$_d/e" || _rc=$?
+		{ [ "$_rc" = 2 ] && grep -q 'must differ' "$_d/e" && grep -q 'defaults are -a 65534 and -b 65533' "$_d/e" && [ ! -s "$_d/o" ]; } || echo "the probe does not refuse the one user twice, and say what the defaults are: $_pair (exit $_rc)"
+	done
+	# -n checks the options and stops before anything is opened, so it is safe for any user, root included: a valid
+	# set of options is accepted with no output and exit 0
+	_rc=0; "$_d/probe" -n -g 1 -a 1 -b 2 > "$_d/o" 2> "$_d/e" || _rc=$?
+	{ [ "$_rc" = 0 ] && [ ! -s "$_d/o" ] && [ ! -s "$_d/e" ]; } || echo "the probe does not accept the valid options -g 1 -a 1 -b 2 with -n (exit $_rc)"
+	# the largest gid is inside the range: the race must not refuse it (the message of this check used to be
+	# the other way round, so a refusal there was read as a pass)
 	_rc=0; "$_d/race" -g 4294967294 99 > "$_d/o" 2> "$_d/e" || _rc=$?
-	grep -q 'not a usable gid' "$_d/e" && echo "the race loops refuse the largest gid, 4294967294"
+	! grep -q 'not a usable gid' "$_d/e" || echo "the race loops refuse the largest gid, 4294967294, which is inside the range"
+	# the group the dropped users take is decided in one place, and that place never names the root group
+	gid_rule "$_d/uvm_owner_args.h"
+	grep -qF 'uvm_owner_take_gid(access_gid, (unsigned)u)' "$_d/uvm_owner_probe.c" || echo "the probe does not take the group with the shared rule"
+	grep -qF 'uvm_owner_take_gid(access_gid, uid)' "$_d/uvm_owner_race.c" || echo "the race loops do not take the group with the shared rule"
 	grep -q 'if (setgroups(0, NULL) != 0 || setgid([^;]*) != 0 || setuid(u) != 0) {' "$_d/uvm_owner_probe.c" || echo "the probe does not drop the groups, then the gid, then the uid, in that order"
 	grep -q 'if (setgroups(0, NULL) != 0 || setgid(gid) != 0 || setuid(uid) != 0) {' "$_d/uvm_owner_race.c" || echo "the race loops do not drop the groups, then the gid, then the uid, in that order"
 	return 0
 }
 GD=$T/gid-ok
-mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$GD/"
+mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$GD/"
 if ! gid_prog "$GD"; then echo "FAIL the probe or the race loops do not build with -Wall -Wextra -Werror: $(head -3 "$GD/err")"; rc=1
 elif [ -z "$(gid_checks "$GD")" ]; then echo "ok   -g and -t: empty, negative, junk, gid 0 and out-of-range values are refused by the parser; a valid one is not; the drop order is pinned"
 else echo "FAIL the -g and -t options:"; gid_checks "$GD"; rc=1; fi
-gid_plant() {	# gid_plant <name> <file> <sed>
+gid_plant() {	# gid_plant <name> <file> <sed> [<text the report must hold>]
 	_p=$T/gid-$1
-	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$_p/"
+	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$_p/"
 	sed -e "$3" "$REPO/tests/ioctl/$2" > "$_p/$2"
 	if cmp -s "$REPO/tests/ioctl/$2" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
 	if ! gid_prog "$_p"; then echo "FAIL plant $1 does not build: $(head -3 "$_p/err")"; rc=1; return; fi
-	if [ -z "$(gid_checks "$_p")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+	_r=$(gid_checks "$_p")
+	if [ -z "$_r" ]; then echo "FAIL plant $1 stays green"; rc=1
+	elif [ -n "${4:-}" ] && ! printf '%s\n' "$_r" | grep -qF -- "$4"; then echo "FAIL plant $1 is red, but not on the row it is for ($4)"; rc=1
+	else echo "ok   plant $1 is red"; fi
 }
-gid_plant args-accept-empty uvm_owner_args.h 's/!isdigit((unsigned char)\*arg)/0/'
+gid_plant args-accept-non-digit uvm_owner_args.h 's/!isdigit((unsigned char)\*arg)/0/'
+# the empty string on its own: with the digits-only guard and the lower bound both gone, "" parses as 0 and
+# is accepted; the plant must be red on the -g '' row itself, not on the -1 or 0 rows it also opens
+gid_plant args-accept-empty uvm_owner_args.h 's/!isdigit((unsigned char)\*arg)/0/; s/ || v < lo/ || (v < lo \&\& 0)/' "-g ''"
 gid_plant args-accept-zero uvm_owner_args.h 's/ || v < lo/ || (v < lo \&\& 0)/'
 gid_plant args-no-upper-bound uvm_owner_args.h 's/ || v > hi/ || (v > hi \&\& 0)/'
+gid_plant args-uid-max-unbounded uvm_owner_args.h 's/define	UVM_OWNER_UID_MAX	0xFFFFFFFELL/define	UVM_OWNER_UID_MAX	0xFFFFFFFFLL/' "-a '4294967295'"
+gid_plant probe-uid-literal-bound uvm_owner_probe.c 's/UVM_OWNER_UID_MAX, &v/4294967295LL, \&v/' "-a '4294967295'"
+gid_plant probe-uid-zero-ok uvm_owner_args.h 's/define	UVM_OWNER_UID_MIN	1LL/define	UVM_OWNER_UID_MIN	0LL/' "-a '0'"
+gid_plant probe-uid-parsed-late uvm_owner_probe.c 's/if (parse_uid(optarg, c == .a. ? &ua : &ub) != 0)/if (parse_uid("1", \&ua) != 0 \&\& 0)/' "-a '0'"
+gid_plant probe-compares-words uvm_owner_probe.c 's/if (ua == ub) {/if (0) {/' "-a 5 -b 05"
+gid_plant probe-no-default-compare uvm_owner_probe.c 's/if (ua == ub) {/if (ua == ub \&\& optind > 99) {/' "-a 65533"
 gid_plant args-gid-zero-ok uvm_owner_args.h 's/define	UVM_OWNER_GID_MIN	1LL/define	UVM_OWNER_GID_MIN	0LL/'
 gid_plant probe-continues-after-bad-gid uvm_owner_probe.c '/parse_gid(optarg) != 0/{n;s/return (2);/(void)0;/;}'
 gid_plant race-continues-after-bad-gid uvm_owner_race.c '/not a usable gid/{n;s/return (-1);/(void)0;/;}'
@@ -462,4 +527,164 @@ gid_plant race-continues-after-bad-t uvm_owner_race.c '/not a usable -t/{n;s/ret
 gid_plant probe-setuid-before-setgid uvm_owner_probe.c 's/setgid(\(.*\)) != 0 || setuid(u) != 0/setuid(u) != 0 || setgid(\1) != 0/'
 gid_plant race-setuid-before-setgid uvm_owner_race.c 's/setgid(gid) != 0 || setuid(uid) != 0/setuid(uid) != 0 || setgid(gid) != 0/'
 gid_plant probe-keeps-groups uvm_owner_probe.c 's/setgroups(0, NULL) != 0 || //'
+# the users must never land in the root group (0, wheel: the group that owns /dev/mem and /dev/kmem).  The
+# fallback of the group rule is the uid of the user, never 0: a mutation that made it 0 puts both test users
+# in wheel, and the group rule, run on rows, says so.
+gid_plant args-fallback-root-group uvm_owner_args.h 's/return ((gid_t)uid);/return ((gid_t)(uid \&\& 0));/'
+gid_plant probe-always-root-group uvm_owner_probe.c 's/uvm_owner_take_gid(access_gid, (unsigned)u)/uvm_owner_take_gid(0, (unsigned)u)/'
+gid_plant race-always-root-group uvm_owner_race.c 's/uvm_owner_take_gid(access_gid, uid)/uvm_owner_take_gid(0, uid)/'
+
+# the group of the RM nodes (Track #2363): the callers of the probe and the race loops must read the group of the
+# live node and pass it with -g.  A caller that stops passing it leaves the dropped test users outside the group
+# of /dev/nvidiactl, and they cannot attach: the 2026-12-03 boot failure comes back without a word.
+#   - the boot script (the root-at-boot path): the probe and the race loops
+#   - the stress script (the lifetime path): the race loops
+#   - the kit: it runs the boot script, which is the path that passes the group
+# and the rule the callers share (tests/ioctl/rm_group.sh) refuses the root group (0, wheel), so the test users
+# never land in the group that owns /dev/mem and /dev/kmem.
+BOOT=$REPO/tests/ioctl/run_owner_boot.sh
+STRESS=$REPO/tests/stress/uvm_stress.sh
+KITRC=$REPO/tests/ioctl/testboot/nvidia_client_owner_testboot
+GUARD=$REPO/tests/ioctl/rm_group.sh
+
+cmd_line() {	# cmd_line <script> <text>: the line of the script that holds the text
+	grep -m1 -F -- "$2" "$1" 2>/dev/null || true
+}
+
+group_checks() {	# group_checks <rule file> [<header>]: prints one line per problem
+	# the range of the rule is the range of the probe: read from the header, and tried one below, on, and one above
+	_lo=$(sed -n 's/^#define[[:space:]]*UVM_OWNER_GID_MIN[[:space:]]*\([0-9]*\)LL.*/\1/p' "${2:-$REPO/tests/ioctl/uvm_owner_args.h}")
+	_hx=$(sed -n 's/^#define[[:space:]]*UVM_OWNER_GID_MAX[[:space:]]*\(0x[0-9A-Fa-f]*\)LL.*/\1/p' "${2:-$REPO/tests/ioctl/uvm_owner_args.h}")
+	_hi=$(printf '%d' "$_hx" 2>/dev/null)
+	case "$_lo$_hi" in ''|*[!0-9]*) echo "the header gives no usable gid range (min '$_lo', max '$_hx')"; return ;; esac
+	( . "$1"
+	  rm_group_ok $((_lo - 1)) && echo "the rule accepts $((_lo - 1)), one below the range of the probe"
+	  rm_group_ok "$_lo" || echo "the rule refuses $_lo, the smallest gid of the probe"
+	  rm_group_ok "$_hi" || echo "the rule refuses $_hi, the largest gid of the probe"
+	  rm_group_ok $((_hi + 1)) && echo "the rule accepts $((_hi + 1)), one above the range of the probe"
+	  rm_group_ok 0 && echo "the rule lets the test users take the root group (0)"
+	  rm_group_ok 00 && echo "the rule lets the test users take the root group written 00"
+	  rm_group_ok 000 && echo "the rule lets the test users take the root group written 000"
+	  rm_group_ok 44 || echo "the rule refuses a group the test users may take"
+	  rm_group_ok 4294967294 || echo "the rule refuses the largest gid"
+	  rm_group_ok 4294967295 && echo "the rule accepts 4294967295, which the probe refuses (the gid of -1)"
+	  rm_group_ok '' && echo "the rule accepts an empty group"
+	  rm_group_ok abc && echo "the rule accepts a group that is not a number"
+	  # rm_node_group is what the callers run: it reads the node with stat(1), and must ask the same rule
+	  for _g in 0 00 abc '' 4294967295; do
+		stat() { printf '%s\n' "$_g"; }
+		_o=$(rm_node_group /dev/nvidiactl 2>"$T/rg.err") && echo "rm_node_group accepts the node group '$_g'"
+		[ -z "$_o" ] || echo "rm_node_group prints '$_o' for the node group '$_g'"
+		grep -qF 'devfs' "$T/rg.err" || echo "rm_node_group does not say what to do about the node group '$_g'"
+	  done
+	  stat() { printf '44\n'; }
+	  [ "$(rm_node_group /dev/nvidiactl 2>/dev/null)" = 44 ] || echo "rm_node_group does not print a node group the test users may take"
+	  stat() { return 1; }
+	  _o=$(rm_node_group /dev/nvidiactl 2>"$T/rg.err") && echo "rm_node_group accepts a node it cannot read"
+	  grep -qF 'nvidia.ko' "$T/rg.err" || echo "rm_node_group does not point an unreadable node at nvidia.ko"
+	  grep -qF '/dev/nvidiactl' "$T/rg.err" || echo "rm_node_group does not name the node it cannot read"
+	  ! grep -qiF 'devfs' "$T/rg.err" || echo "rm_node_group gives the devfs advice for a node it cannot read" )
+}
+if [ -z "$(group_checks "$GUARD")" ]; then
+	echo "ok   the rule of the RM node group: the root group (0) is refused, a group the test users may take is not"
+else
+	echo "FAIL the rule of the RM node group:"; group_checks "$GUARD"; rc=1
+fi
+
+boot_group_pins() {	# boot_group_pins <script>: prints one line per problem
+	grep -qF 'rm_group.sh' "$1" || echo "the boot script does not use the rule of the RM node group"
+	grep -qF 'rm_node_group /dev/nvidiactl' "$1" || echo "the boot script does not read the group of the live RM node"
+	_pl=$(cmd_line "$1" '"$T/probe" -j')
+	case "$_pl" in
+	*'-g "$NODE_GID"'*) ;;
+	*) echo "the boot script does not pass the group of the node to the probe (-g)" ;;
+	esac
+	_pl=$(cmd_line "$1" '"$T/race" -j')
+	case "$_pl" in
+	*'-g "$NODE_GID"'*) ;;
+	*) echo "the boot script does not pass the group of the node to the race loops (-g)" ;;
+	esac
+}
+stress_group_pins() {	# stress_group_pins <script>: prints one line per problem
+	grep -qF 'rm_group.sh' "$1" || echo "the stress script does not use the rule of the RM node group"
+	grep -qF 'rm_node_group /dev/nvidiactl' "$1" || echo "the stress script does not read the group of the live RM node"
+	_pl=$(cmd_line "$1" 'uvm_owner_race" -j')
+	case "$_pl" in
+	*'-g "$NODE_GID"'*) ;;
+	*) echo "the stress script does not pass the group of the node to the race loops (-g)" ;;
+	esac
+}
+kit_group_pins() {	# kit_group_pins <script>: prints one line per problem
+	grep -qF '/tests/ioctl/run_owner_boot.sh"' "$1" || echo "the kit does not run the boot script, which is the path that passes the group"
+}
+if [ -z "$(boot_group_pins "$BOOT")" ]; then echo "ok   the boot script: the group of the live node reaches the probe and the race loops"; else echo "FAIL the boot script and the group:"; boot_group_pins "$BOOT"; rc=1; fi
+if [ -z "$(stress_group_pins "$STRESS")" ]; then echo "ok   the stress script: the group of the live node reaches the race loops"; else echo "FAIL the stress script and the group:"; stress_group_pins "$STRESS"; rc=1; fi
+if [ -z "$(kit_group_pins "$KITRC")" ]; then echo "ok   the kit: it runs the boot script, the path that passes the group"; else echo "FAIL the kit and the group:"; kit_group_pins "$KITRC"; rc=1; fi
+
+caller_plant() {	# caller_plant <name> <pin function> <script> <sed>
+	sed -e "$4" "$3" > "$T/caller.mut"
+	if cmp -s "$3" "$T/caller.mut"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	if [ -z "$("$2" "$T/caller.mut")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+}
+caller_plant boot-probe-no-g boot_group_pins "$BOOT" '/"\$T\/probe" -j/ s/ \${NODE_GID:+-g "\$NODE_GID"}//'
+caller_plant boot-race-no-g boot_group_pins "$BOOT" '/"\$T\/race" -j/ s/ \${NODE_GID:+-g "\$NODE_GID"}//'
+caller_plant boot-no-live-group boot_group_pins "$BOOT" 's|NODE_GID=.*rm_node_group.*|NODE_GID=44|'
+caller_plant stress-no-g stress_group_pins "$STRESS" '/uvm_owner_race" -j/ s/ \${NODE_GID:+-g "\$NODE_GID"}//'
+caller_plant stress-no-live-group stress_group_pins "$STRESS" 's|NODE_GID=.*rm_node_group.*|NODE_GID=44|'
+caller_plant kit-no-boot-script kit_group_pins "$KITRC" 's|/tests/ioctl/run_owner_boot.sh"|/tests/ioctl/run_owner_boot.sh.disabled"|'
+group_plant() {	# group_plant <name> <sed>
+	sed -e "$2" "$GUARD" > "$T/group.mut"
+	if cmp -s "$GUARD" "$T/group.mut"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	if [ -z "$(group_checks "$T/group.mut")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+}
+# the range lives in the header too: a header that moves its bound must turn the rule red
+sed -e 's/UVM_OWNER_GID_MAX\([[:space:]]*\)0xFFFFFFFELL/UVM_OWNER_GID_MAX\10xFFFFFFFDLL/' "$REPO/tests/ioctl/uvm_owner_args.h" > "$T/args.mut"
+if cmp -s "$REPO/tests/ioctl/uvm_owner_args.h" "$T/args.mut"; then echo "FAIL plant header-moves-the-max changed nothing"; rc=1
+elif [ -z "$(group_checks "$GUARD" "$T/args.mut")" ]; then echo "FAIL plant header-moves-the-max stays green"; rc=1; else echo "ok   plant header-moves-the-max is red"; fi
+group_plant group-accepts-root-group 's/-ge 1 \]/-ge 0 ]/'
+group_plant group-root-group-by-text 's/if \[ "\$1" -ge 1 \] 2>\/dev\/null \&\&/if [ "$1" != 0 ] \&\&/'
+group_plant group-accepts-non-number 's/return 1 ;;/return 0 ;;/'
+group_plant group-no-upper-bound 's/ \&\& \[ "\$1" -le 4294967294 \] 2>\/dev\/null//'
+group_plant node-group-skips-the-rule 's/if ! rm_group_ok "\$_rg_gid"; then/if false; then/'
+group_plant node-group-unreadable-gives-devfs 's/loaded?" >&2/loaded? give the RM nodes their own group, for example with devfs rules" >\&2/'
+group_plant node-group-unusable-gives-no-advice 's/for example with devfs rules/for example with a rule/'
+group_plant node-group-unreadable-no-module 's/is the RM module (nvidia.ko) loaded?/is it there?/'
+
+# the ioctl suite must ask the shared rules (tests/ioctl/uvm_rm_node.h): a suite that decides for itself
+# would blame the module again, and the row that needs the RM node would fail for a caller that is simply
+# not in the node's group.  The row that needs no node stays unconditional.
+IOCTLSUITE=$REPO/tests/ioctl/uvm_ioctl_test.c
+suite_pins() {	# suite_pins <source>: prints one line per problem
+	grep -qF '#include "uvm_rm_node.h"' "$1" || echo "the ioctl suite does not include the rules of the RM node"
+	grep -qF 'uvm_rm_node_verdict(err)' "$1" || echo "the ioctl suite does not ask the rule for the verdict"
+	grep -qF 'uvm_rm_node_reason(reason, sizeof(reason), verdict, err, &node, getuid())' "$1" || echo "the ioctl suite does not ask the rule for the diagnosis"
+	grep -qF 'uvm_rm_alloc_client(ctl, UVM_RM_CLASS_ROOT, &client, &status)' "$1" || echo "the ioctl suite does not use the shared RM client allocation"
+	grep -qF 'uvm_rm_node_count(verdict, &fails, &skips)' "$1" || echo "the ioctl suite does not count the row it cannot run with the shared rule"
+	grep -qF 'p2p.rmCtrlFd = -1;' "$1" || echo "the ioctl suite does not keep the row that needs no node unconditional"
+}
+if [ -z "$(suite_pins "$IOCTLSUITE")" ]; then echo "ok   the ioctl suite: the row that needs the RM node asks the shared rules, and the row that needs no node always runs"; else echo "FAIL the ioctl suite:"; suite_pins "$IOCTLSUITE"; rc=1; fi
+suite_plant() {	# suite_plant <name> <sed>
+	sed -e "$2" "$IOCTLSUITE" > "$T/suite.mut"
+	if cmp -s "$IOCTLSUITE" "$T/suite.mut"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	if [ -z "$(suite_pins "$T/suite.mut")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+}
+suite_plant suite-own-verdict 's/uvm_rm_node_verdict(err)/UVM_RM_NODE_RUN/'
+suite_plant suite-own-diagnosis 's/uvm_rm_node_reason(reason, sizeof(reason), verdict, err, &node, getuid())/snprintf(reason, sizeof(reason), "no")/'
+suite_plant suite-own-count 's/uvm_rm_node_count(verdict, &fails, &skips)/"SKIP"/'
+# what the shared rules do is run, not read: the verdict and the count, on fixtures (tests/unit/rm_node_test.c)
+node_plant() {	# node_plant <name> <sed>
+	mkdir -p "$T/n-$1"
+	sed -e "$2" "$REPO/tests/ioctl/uvm_rm_node.h" > "$T/n-$1/uvm_rm_node.h"
+	if cmp -s "$REPO/tests/ioctl/uvm_rm_node.h" "$T/n-$1/uvm_rm_node.h"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	if ! cc -std=c11 -Wall -Wextra -I "$T/n-$1" -o "$T/n-$1/t" "$REPO/tests/unit/rm_node_test.c" 2>"$T/n-$1/err"; then
+		echo "FAIL plant $1 does not build: $(head -3 "$T/n-$1/err")"; rc=1; return
+	fi
+	if "$T/n-$1/t" >/dev/null 2>&1; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+}
+node_plant node-missing-skips 's/err == EACCES || err == EPERM/err == EACCES || err == EPERM || err == ENOENT/'
+node_plant node-other-error-skips 's/^\treturn (UVM_RM_NODE_FAIL);/\treturn (UVM_RM_NODE_SKIP);/'
+node_plant node-fail-counts-as-skip 's/(\*fails)++;/(*skips)++;/'
+node_plant node-skip-counts-as-fail 's/^\t(\*skips)++;/\t(*fails)++;/'
+node_plant node-skip-says-info 's/return ("SKIP");/return ("info");/'
+node_plant node-no-group-hint 's/getent group %u; //'
 exit $rc

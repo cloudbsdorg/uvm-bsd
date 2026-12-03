@@ -14,6 +14,12 @@
  * Run as an ordinary user with nvidia.ko and nvidia-uvm.ko loaded:
  *   ./uvm_ioctl_test [-v]
  * Needs no CUDA and no GPU registration.
+ *
+ * One row needs the RM node: /dev/nvidiactl is mode 0660 and owned by one group, so a caller outside that
+ * group cannot open it.  That is a fact about the caller, not a failure of the driver: the row is skipped (a SKIP
+ * line, counted in the last line) and the reason is said.  Run as root, or as a member of the node's group, the
+ * row runs.  Every other row runs as the invoking user and needs no group.  A node that is not there means nvidia.ko
+ * is not loaded: that fails the row, and the suite exits non-zero.
  */
 
 #include <sys/types.h>
@@ -28,23 +34,11 @@
 #include <unistd.h>
 
 #include "nvidia_uvm_ioctl.h"
-
-/* the RM root client allocation, as tests/ioctl/uvm_owner_probe.c makes it (NVOS21_PARAMETERS of nvos.h, MIT) */
-#define	NV_IOCTL_MAGIC		'F'
-#define	NV_ESC_RM_ALLOC		0x2B
-#define	NV01_ROOT		0x0
-typedef struct {
-	NvU32	hRoot;
-	NvU32	hObjectParent;
-	NvU32	hObjectNew;
-	NvU32	hClass;
-	NvU64	pAllocParms __attribute__((aligned(8)));
-	NvU32	paramsSize;
-	NvU32	status;
-} suite_nvos21;
+#include "uvm_rm_client.h"
+#include "uvm_rm_node.h"
 
 static int verbose;
-static int fails, passes;
+static int fails, passes, skips;
 
 #define	CHECK(cond, ...) do {						\
 	if (cond) {							\
@@ -402,28 +396,40 @@ test_ranges(void)
 	r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
 	CHECK(r == 0 && p2p.rmStatus == NV_ERR_INSUFFICIENT_PERMISSIONS,
 	    "ALLOC_DEVICE_P2P with no owned RM client: INSUFFICIENT_PERMISSIONS (%#x)", p2p.rmStatus);
-	/* the same request with a client this test owns (this suite runs with the RM loaded, so /dev/nvidiactl must open): the ownership check passes, the answer is NOT_SUPPORTED */
+	/* the same request with a client this test owns: the RM node is mode 0660 and owned by one group, so a
+	 * caller outside that group cannot open it.  That is a fact about the caller, not a failure of the driver:
+	 * the row is skipped and the reason is said.  As root, or as a member of the group, the row runs.  A node
+	 * that is not there (nvidia.ko not loaded) fails the row. */
 	{
-		suite_nvos21 a21;
-		int ctl = open("/dev/nvidiactl", O_RDWR);
+		struct uvm_rm_node node;
+		char reason[512];
+		int ctl, err, verdict;
 
-		CHECK(ctl >= 0, "open /dev/nvidiactl for an owned RM client (errno %d; is the nvidia RM module loaded?)", errno);
-		if (ctl >= 0) {
-			memset(&a21, 0, sizeof(a21));
-			a21.hClass = NV01_ROOT;
-			r = ioctl(ctl, _IOWR(NV_IOCTL_MAGIC, NV_ESC_RM_ALLOC, suite_nvos21), &a21);
-			CHECK(r == 0 && a21.status == 0, "RM root client allocated on nvidiactl (ioctl %d, status %#x)", r, a21.status);
-			if (r == 0 && a21.status == 0) {
+		ctl = open("/dev/nvidiactl", O_RDWR);
+		err = ctl < 0 ? errno : 0;
+		uvm_rm_node_stat("/dev/nvidiactl", &node);
+		verdict = uvm_rm_node_verdict(err);
+		if (verdict == UVM_RM_NODE_RUN) {
+			NvU32 client, status;
+			int allocated;
+
+			errno = 0;	/* the message of the check below must not print a stale errno */
+			allocated = uvm_rm_alloc_client(ctl, UVM_RM_CLASS_ROOT, &client, &status) == 0;
+			CHECK(allocated, "RM root client allocated on nvidiactl (errno %d, status 0x%x)", errno, (unsigned)status);
+			if (allocated) {
 				memset(&p2p, 0, sizeof(p2p));
 				p2p.rmCtrlFd = ctl;
-				p2p.hClient = a21.hObjectNew;
-				p2p.hMemory = a21.hObjectNew + 1;	/* a fresh handle in the client's range; never reached, the call is not supported */
+				p2p.hClient = client;
+				p2p.hMemory = client + 1;	/* a fresh handle in the client's range; never reached, the call is not supported */
 				p2p.length = 0x10000;		/* any page-aligned length */
 				r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
 				CHECK(r == 0 && p2p.rmStatus == NV_ERR_NOT_SUPPORTED,
 				    "ALLOC_DEVICE_P2P with an owned RM client: NOT_SUPPORTED (%#x)", p2p.rmStatus);
 			}
 			close(ctl);
+		} else {
+			uvm_rm_node_reason(reason, sizeof(reason), verdict, err, &node, getuid());
+			printf("%s %s:%d: %s\n", uvm_rm_node_count(verdict, &fails, &skips), __FILE__, __LINE__, reason);
 		}
 	}
 	/* zombie cleanup always NV_OK */
@@ -516,6 +522,9 @@ main(int argc, char **argv)
 	test_fd_states();
 	test_ranges();
 	test_churn();
-	printf("uvm_ioctl_test: %d passed, %d failed\n", passes, fails);
+	printf("uvm_ioctl_test: %d passed, %d failed, %d skipped", passes, fails, skips);
+	if (skips != 0)
+		printf(" (the owned-client row did not run: run as root, or as a member of the group of /dev/nvidiactl, to run it)");
+	printf("\n");
 	return (fails != 0);
 }
