@@ -8,7 +8,7 @@
 #include "nvidia/chips/ga10x/uvm_ga10x.h"
 
 static const struct uvm_hal_generation uvm_ga10x_generation = {
-	.name = "Ampere",
+	.name = "GA10x",
 	.arch = GA10X_ARCH,
 	.host_class = GA10X_HOST_CLASS,
 	.ce_class = GA10X_CE_CLASS,

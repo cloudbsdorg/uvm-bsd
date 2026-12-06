@@ -228,9 +228,9 @@ main(void)
 		CHECK(f.mmu_engine_id == 0x45 && f.fault_type == 2 && f.client_id == 0x18 &&
 		    f.access_type == 2 && f.client_type == UVM_FAULT_CLIENT_HUB && f.gpc_id == 3,
 		    "fields");
-		CHECK(uvm_hal_gb20x_engine_type(0x45) == UVM_MMU_ENGINE_CE, "Blackwell 65..84 is CE");
+		CHECK(uvm_hal_gb20x_engine_type(0x45) == UVM_MMU_ENGINE_CE, "GB20x 65..84 is CE");
 		CHECK(uvm_hal_gb20x_engine_type(85) == UVM_MMU_ENGINE_HOST &&
-		    uvm_hal_gb20x_engine_type(129) == UVM_MMU_ENGINE_HOST, "Blackwell 85..129 is HOST");
+		    uvm_hal_gb20x_engine_type(129) == UVM_MMU_ENGINE_HOST, "GB20x 85..129 is HOST");
 		CHECK(uvm_hal_gb20x_engine_type(384) == UVM_MMU_ENGINE_GRAPHICS &&
 		    uvm_hal_gb20x_engine_type(400) == UVM_MMU_ENGINE_GRAPHICS, "graphics base 384");
 		CHECK(uvm_hal_gb20x_engine_type(256) == UVM_MMU_ENGINE_BAR1 &&
@@ -267,18 +267,24 @@ main(void)
 		g = uvm_hal_generation_by_arch(0x1B0);
 		CHECK(g != NULL && g->mmu_version == 3 && g->max_channel_va == (1ULL << 57) &&
 		    g->supported && g->needs_pb_segment_base && g->host_class == 0xCA6F && g->ce_class == 0xCAB5,
-		    "Blackwell GB20x generation");
+		    "GB20x generation");
 		g = uvm_hal_generation_by_arch(0x1A0);
-		CHECK(g != NULL && !g->supported && g->mmu_version == 3, "Blackwell GB100 is a stub");
+		CHECK(g != NULL && !g->supported && g->mmu_version == 3, "GB100 is a stub");
 		g = uvm_hal_generation_by_arch(0x180);
-		CHECK(g != NULL && !g->supported && g->max_channel_va == (1ULL << 57), "Hopper is a stub");
+		CHECK(g != NULL && !g->supported && g->max_channel_va == (1ULL << 57), "GH100 is a stub");
 		g = uvm_hal_generation_by_arch(0x170);
 		CHECK(g != NULL && !g->supported && g->mmu_version == 2 && g->max_channel_va == (1ULL << 40),
-		    "Ampere is a stub");
+		    "GA10x is a stub");
 		g = uvm_hal_generation_by_arch(0x190);
-		CHECK(g != NULL && !g->supported && g->mmu_version == 2, "Ada is a stub");
+		CHECK(g != NULL && !g->supported && g->mmu_version == 2, "AD10x is a stub");
 		CHECK(uvm_hal_generation_by_arch(0x160) == NULL && uvm_hal_generation_by_arch(0) == NULL,
 		    "unknown architectures");
+		/* the names the log prints are chip-family names, never marketing names */
+		CHECK(strcmp(uvm_hal_generation_by_arch(0x1B0)->name, "GB20x") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x1A0)->name, "GB100") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x180)->name, "GH100") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x170)->name, "GA10x") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x190)->name, "AD10x") == 0, "generation names");
 		/* both class pairs RM may report for the GB206 are accepted */
 		CHECK(uvm_hal_classes_supported(0x1B0, 0xCA6F, 0xCAB5) &&
 		    uvm_hal_classes_supported(0x1B0, 0xC96F, 0xC9B5) &&

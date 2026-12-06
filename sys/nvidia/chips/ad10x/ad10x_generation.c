@@ -8,7 +8,7 @@
 #include "nvidia/chips/ad10x/uvm_ad10x.h"
 
 static const struct uvm_hal_generation uvm_ad10x_generation = {
-	.name = "Ada",
+	.name = "AD10x",
 	.arch = AD10X_ARCH,
 	.host_class = AD10X_HOST_CLASS,
 	.ce_class = AD10X_CE_CLASS,

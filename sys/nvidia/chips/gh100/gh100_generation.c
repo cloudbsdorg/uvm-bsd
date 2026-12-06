@@ -8,7 +8,7 @@
 #include "nvidia/chips/gh100/uvm_gh100.h"
 
 static const struct uvm_hal_generation uvm_gh100_generation = {
-	.name = "Hopper",
+	.name = "GH100",
 	.arch = GH100_ARCH,
 	.host_class = GH100_HOST_CLASS,
 	.ce_class = GH100_CE_CLASS,

@@ -8,7 +8,7 @@
 #include "nvidia/chips/gb20x/uvm_gb20x.h"
 
 static const struct uvm_hal_generation uvm_gb20x_generation = {
-	.name = "Blackwell GB20x",
+	.name = "GB20x",
 	.arch = GB20X_ARCH,
 	.host_class = GB20X_HOST_CLASS,
 	.ce_class = GB20X_CE_CLASS,

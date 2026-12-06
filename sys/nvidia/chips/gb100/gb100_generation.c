@@ -8,7 +8,7 @@
 #include "nvidia/chips/gb100/uvm_gb100.h"
 
 static const struct uvm_hal_generation uvm_gb100_generation = {
-	.name = "Blackwell GB100",
+	.name = "GB100",
 	.arch = GB100_ARCH,
 	.host_class = GB100_HOST_CLASS,
 	.ce_class = GB100_CE_CLASS,

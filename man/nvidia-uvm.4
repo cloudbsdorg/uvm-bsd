@@ -49,7 +49,7 @@ is loaded.
 .Pp
 This is a clean-room implementation written from a functional
 specification (revision r1), not from NVIDIA's Linux driver.
-The present phase drives Blackwell GB20x GPUs
+The present phase drives GB20x GPUs
 .Pq GeForce RTX 50 series
 and covers GPU, GPU address space and channel registration, external
 allocations
@@ -293,8 +293,8 @@ driver first appeared in CloudBSD in 2026.
 .Sh AUTHORS
 .An REVYTECH Inc
 .Sh BUGS
-Only Blackwell GB20x has a hardware abstraction layer in this phase;
-Ampere, Ada, Hopper and Blackwell GB100 GPUs are refused at registration.
+Only GB20x has a hardware abstraction layer in this phase;
+GA10x, AD10x, GH100 and GB100 GPUs are refused at registration.
 The semaphore pool mapping cannot verify that the file offset equals the
 mapped address, as the specification asks: the
 .Fx
