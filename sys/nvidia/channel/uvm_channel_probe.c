@@ -6,7 +6,7 @@
  * uvm_channel_probe.c - the staged initialisation probes (hw.nvidia_uvm.init_probe_work)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 /*
  * uvm_channel_probe_stage - one stage of the staged initialisation: the

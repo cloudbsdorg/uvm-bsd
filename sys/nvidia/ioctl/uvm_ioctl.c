@@ -29,7 +29,7 @@
  */
 
 #include "uvm.h"
-#include "uvm_client_owner.h"
+#include "nvidia/ioctl/uvm_client_owner.h"
 
 #include <sys/uio.h>
 #include <sys/capsicum.h>

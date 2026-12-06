@@ -82,7 +82,7 @@ pin_dma() {
 	# the request is never rewritten before it is used
 	! printf '%s\n' "$_b" | grep -Eq '(^|[^=!<>])[[:space:]]bytes[[:space:]]*=[^=]'
 }
-pin_flat "$SYS" "$T/view"
+pin_flat_or_die "$SYS" "$T/view"
 pin_dma "$T/view" || { echo "FAIL pin dma does not hold on $SYS"; rc=1; }
 
 # planted defects

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 REVYTECH, Inc.
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * uvm_va_space_priv.h - the helpers the VA space files share (they were file-local before uvm_va_space.c was split by concern)
+ * uvm_va_space_priv.h - the functions the files of the VA space directory share
  */
 
 #ifndef UVM_VA_SPACE_PRIV_H
@@ -10,12 +10,12 @@
 
 /*
  * Locking rule of every file in this directory (uvm-spec r1, 08): RM is never called with the VA space lock
- * held for write.  An operation that needs both runs in phases: validate and take references under the lock,
- * call RM without it, then take the lock again and re-validate before it publishes the result.
+ * held for write.  RM may be called with no VA space lock, or under the read lock together with vas->serialize;
+ * an operation that needs RM and the write lock runs in phases and re-validates after it takes the lock again.
  *
  * Scope of phase 1: no peers, one GPU VA space per GPU per VA space, every range type libcuda needs for
- * cudaMalloc, cudaMemcpy and kernel launches.  The helpers below were file-local before uvm_va_space.c was
- * split by concern, and are shared by the files of this directory only.
+ * cudaMalloc, cudaMemcpy and kernel launches.  The functions below are shared by the files of this directory
+ * only; each is called with the VA space lock state its own comment names.
  */
 
 #include "uvm.h"

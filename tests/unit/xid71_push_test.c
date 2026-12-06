@@ -12,7 +12,7 @@
 
 #include <stdio.h>
 
-#include "uvm_hal_methods.h"
+#include "nvidia/hal/uvm_hal_methods.h"
 
 static int fails;
 

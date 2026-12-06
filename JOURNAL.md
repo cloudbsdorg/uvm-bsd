@@ -119,7 +119,14 @@ Work order (the F6 brief of the domain-layout audit); every step is behaviour pr
   `sh tests/amd64_cross_check.sh /usr/src/sys` all ok.  The module is never loaded.
 - Local tooling kept outside the repository (not part of the commit): the baseline (nm names, unit output, HAL table
   dump) and the script that cuts a file along line ranges live under ~/work/gb10/tmp/uvm-layout/.
-- Done: step 1 built and tested (nm differs only by 14 new local symbols of formerly inlined statics, listed in the
-  commit message).
-Resume: stage with `git add -A`, run `PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout review-and-record`
-(background, then `review-and-record --wait uvm-layout`), commit step 1; then start step 2.
+- The audit behind the brief: the F6 section of the domain-layout audit of the NVIDIA work (2026-12-06), held by the
+  orchestrator and not part of this repository.
+- Done: step 1 (split, commit 453d1ca).  Step 2 (move under sys/nvidia/, includes qualified as
+  "nvidia/<dir>/<file>", pin_flat hardened with pin_flat_or_die, the debug counter kept static behind
+  uvm_debug_push_done): built and tested.  nm against the baseline: 14 new local symbols (formerly inlined statics),
+  1 new function uvm_debug_push_done, no symbol removed; the variable uvm_debug_pushes_logged keeps its name.
+Resume: step 3.  Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for
+"Linker: LLD" in `readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
+`sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then
+`PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout-N review-and-record` and afterwards
+`review-and-record --wait uvm-layout-N` (the same tag), two rounds at most per commit.

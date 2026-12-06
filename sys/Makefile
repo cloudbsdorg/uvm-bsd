@@ -32,6 +32,10 @@ CWARNFLAGS+=	-Wall -Wextra -Wno-unused-parameter -Wmissing-prototypes -Wstrict-p
 .PATH: ${.CURDIR}/core
 # the VA space, split by concern (ranges, channels, semaphore pools, external mappings, GPU registration)
 .PATH: ${.CURDIR}/va_space
+# the NVIDIA backend: ioctl layer, GPU object and RM glue, channels, fault handling, page trees
+.for dir in ioctl gpu channel faults page_tree
+.PATH: ${.CURDIR}/nvidia/${dir}
+.endfor
 
 # The base toolchain only.  A PATH with /usr/local/bin first picks up
 # binutils' GNU ld and objcopy, and GNU ld links a .ko that the kernel's

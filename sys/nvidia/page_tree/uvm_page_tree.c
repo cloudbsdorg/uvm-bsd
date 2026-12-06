@@ -23,7 +23,7 @@
 
 #include "uvm.h"
 #include <sys/signalvar.h>
-#include "uvm_pt_refs.h"
+#include "nvidia/page_tree/uvm_pt_refs.h"
 
 static inline uvm_aperture_t
 uvm_pt_aperture(void)

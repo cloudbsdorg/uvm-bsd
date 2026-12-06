@@ -17,7 +17,7 @@
 #ifndef _NVIDIA_UVM_RM_H_
 #define	_NVIDIA_UVM_RM_H_
 
-#include "nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
 
 typedef uint64_t UvmGpuPointer;
 

@@ -10,8 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "uvm_hal_methods.h"
-#include "uvm_debug.h"
+#include "nvidia/hal/uvm_hal_methods.h"
+#include "nvidia/hal/uvm_debug.h"
 
 static int fails;
 

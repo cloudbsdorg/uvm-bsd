@@ -6,7 +6,7 @@
  * uvm_channel_push.c - pushes: begin, inline data, end and wait (04 section 2.2)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 /*
  * uvm_channel_reserve - take one GPFIFO entry on a channel if one is
@@ -163,7 +163,7 @@ uvm_push_end_common(struct uvm_push *push, bool host_sem)
 		uvm_log("debug_push: ch%u GP_PUT <- %u (%s release value %ju), doorbell %p <- %#x", ch->index,
 		    ch->cpu_put, host_sem ? "host" : "copy-engine", (uintmax_t)value,
 		    (volatile void *)ch->info.workSubmissionOffset, ch->info.workSubmissionToken);
-		uvm_debug_pushes_logged++;
+		uvm_debug_push_done();
 	}
 	*ch->info.workSubmissionOffset = ch->info.workSubmissionToken;
 	uvm_doorbell_barrier();

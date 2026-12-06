@@ -5,7 +5,7 @@
  * uvm_va_space_channel.c - user channels and channel resource ranges (03 sections 3.2 and 4.3)
  */
 
-#include "uvm_ext_pte.h"
+#include "nvidia/page_tree/uvm_ext_pte.h"
 #include "va_space/uvm_va_space_priv.h"
 
 struct uvm_user_channel *

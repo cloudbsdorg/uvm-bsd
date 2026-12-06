@@ -36,8 +36,8 @@
 #include <stdbool.h>
 #endif
 
-#include "nvidia_uvm_status.h"
-#include "nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
 
 /* the requests that carry an rmCtrlFd; tests/client_owner_pins_test.sh keeps this list and the header in step */
 #define	UVM_OWNER_REQUESTS(X)	\

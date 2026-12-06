@@ -18,7 +18,7 @@
 #ifndef _UVM_PTE_H_
 #define	_UVM_PTE_H_
 
-#include "uvm_hal_methods.h"	/* uvm_aperture_t and the hardware aperture codes */
+#include "nvidia/hal/uvm_hal_methods.h"	/* uvm_aperture_t and the hardware aperture codes */
 
 #define	UVM_PAGE_SIZE_4K	0x1000ULL
 #define	UVM_PAGE_SIZE_64K	0x10000ULL

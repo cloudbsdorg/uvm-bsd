@@ -44,15 +44,15 @@
 #include "core/uvm_core_group.h"
 #include "core/uvm_core_device.h"
 
-#include "nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
 #include "uvm_compat.h"
-#include "nvidia_uvm_rm.h"
-#include "uvm_hal_methods.h"
-#include "uvm_pte.h"
+#include "nvidia/gpu/nvidia_uvm_rm.h"
+#include "nvidia/hal/uvm_hal_methods.h"
+#include "nvidia/page_tree/uvm_pte.h"
 #include "uvm_mm_state.h"
 #include "uvm_unload_state.h"
-#include "uvm_fb_state.h"
-#include "uvm_pt_loop.h"
+#include "nvidia/gpu/uvm_fb_state.h"
+#include "nvidia/page_tree/uvm_pt_loop.h"
 
 MALLOC_DECLARE(M_NVIDIA_UVM);
 

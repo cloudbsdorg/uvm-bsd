@@ -5,7 +5,7 @@
  * uvm_va_space_sked.c - dynamic-parallelism (SKED) ranges (03 section 4.5)
  */
 
-#include "uvm_ext_pte.h"
+#include "nvidia/page_tree/uvm_ext_pte.h"
 #include "va_space/uvm_va_space_priv.h"
 
 NV_STATUS

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * rm_layout_test.c - the structures shared with the resource manager in
- * nvidia.ko (sys/nvidia_uvm_rm.h) have the sizes and offsets of uvm-spec
+ * nvidia.ko (sys/nvidia/gpu/nvidia_uvm_rm.h) have the sizes and offsets of uvm-spec
  * r1, 02-rm-interface.md section 2.  The RM core was compiled with these
  * layouts; a mismatch would corrupt memory on the first call.  Every check
  * is a compile-time assertion.
@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "nvidia_uvm_rm.h"
+#include "nvidia/gpu/nvidia_uvm_rm.h"
 
 /* CPD-OFF -- one compile-time assertion per field of the RM interface: the repetition is the layout */
 #define SZ(t, n)	_Static_assert(sizeof(t) == (n), #t " size")

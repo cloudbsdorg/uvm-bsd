@@ -27,7 +27,7 @@ PIN_N=0
 rc=0
 S=$SYS
 # the sources live in subdirectories by domain (the Linux bridge in sys/linux); the pins read them through a flat view of the tree
-[ -f "$SYS/uvm_linux.c" ] || { PIN_VIEW=$PIN_TMP/view; pin_flat "$SYS" "$PIN_VIEW" && S=$PIN_VIEW; }
+[ -f "$SYS/uvm_linux.c" ] || { PIN_VIEW=$PIN_TMP/view; pin_flat_or_die "$SYS" "$PIN_VIEW"; S=$PIN_VIEW; }
 fail() { echo "FAIL $*"; rc=1; return 1; }
 
 pin_giant() {
@@ -71,7 +71,9 @@ pin_split() {
 	# the VA space is several files (uvm_va_space*.c): every caller of the vector init in all of them
 	_all=$(for _f in "$1"/uvm_va_space*.c; do pin_strip "$_f"; done | grep -c 'uvm_pt_range_vec_init(')
 	_true=$(for _f in "$1"/uvm_va_space*.c; do pin_strip "$_f"; done | grep -c 'uvm_pt_range_vec_init(.*, true, &')
-	[ "$_all" -eq 6 ] && [ "$_true" -eq 5 ]
+	# six callers: five interruptible (true) and the split of a partial unmap, which is not; a new caller must
+	# say which it is, and this count is raised with it
+	[ "$_all" -eq 6 ] && [ "$_true" -eq 5 ] || { echo "pin_split: $_all callers of uvm_pt_range_vec_init, $_true interruptible (expected 6 and 5)" >&2; return 1; }
 }
 
 pin_logs() {

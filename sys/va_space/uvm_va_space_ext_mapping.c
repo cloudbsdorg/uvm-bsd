@@ -7,8 +7,8 @@
 
 #include <sys/refcount.h>
 
-#include "uvm_ext_split.h"
-#include "uvm_ext_pte.h"
+#include "nvidia/page_tree/uvm_ext_split.h"
+#include "nvidia/page_tree/uvm_ext_pte.h"
 #include "va_space/uvm_va_space_priv.h"
 
 struct uvm_ext_gpu_state *

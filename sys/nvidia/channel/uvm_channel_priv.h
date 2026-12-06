@@ -3,7 +3,7 @@
  * Copyright (c) 2026 SkunkWerks, GmbH
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * uvm_channel_priv.h - what the channel files share (they were file-local before uvm_channel.c was split by concern)
+ * uvm_channel_priv.h - what the channel files share (the channel manager, pushes, trackers, progress, probes and debug files)
  */
 
 #ifndef UVM_CHANNEL_PRIV_H
@@ -20,16 +20,16 @@
  *
  * GPFIFO and PUT live in system memory by default (tunable): the CPU then writes them with ordinary stores,
  * reads the dummy BAR1 word so posted writes to the GPU have landed, and rings the doorbell after a full
- * barrier.  The helpers below were file-local before uvm_channel.c was split by concern.
+ * barrier.
  */
 
 #include "uvm.h"
-#include "uvm_debug.h"
+#include "nvidia/hal/uvm_debug.h"
 
 #define	UVM_CHANNEL_INIT_WORDS	16
 
-/* the number of pushes the hw.nvidia_uvm.debug_push diagnostics have logged so far */
-extern unsigned uvm_debug_pushes_logged;
+/* count one push as logged by the hw.nvidia_uvm.debug_push diagnostics (the limit is checked by uvm_debug_push_enabled) */
+void uvm_debug_push_done(void);
 
 /*
  * order the CPU's writes to the pushbuffer, GPFIFO and GP_PUT before the doorbell write: a dsb sy on arm64,

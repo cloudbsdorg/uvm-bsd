@@ -6,7 +6,7 @@
  * uvm_channel_tracker.c - trackers: sets of (channel, value) pairs a caller waits on (04 section 2.4)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 void
 uvm_tracker_init(struct uvm_tracker *t)

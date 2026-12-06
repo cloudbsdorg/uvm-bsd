@@ -560,7 +560,7 @@ do_install() {
 			_bridge_newer=$(cd "$repo/sys/linux" && find . -type f -newer "$_lko" ! -name 'nvidia-uvm-linux.ko' -print -quit) ||
 			    die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
 			[ -z "$_bridge_newer" ] || die "install: the Linux bridge is older than its sources: run 'make build SYSDIR=$SYSDIR' as the owner of the checkout, then 'make install' as root"
-			# the shared headers the bridge includes (sys/nvidia_uvm_ioctl.h and the like): a change to
+			# the shared headers the bridge includes (sys/nvidia/ioctl/nvidia_uvm_ioctl.h and the like): a change to
 			# one of them makes the bridge stale even when nothing under sys/linux changed
 			while read -r _hdr; do
 				[ -n "$_hdr" ] || continue

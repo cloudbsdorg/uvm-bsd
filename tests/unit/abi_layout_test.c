@@ -2,7 +2,7 @@
  * Copyright (c) 2026 REVYTECH, Inc.
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * abi_layout_test.c - the user ABI structures of sys/nvidia_uvm_ioctl.h
+ * abi_layout_test.c - the user ABI structures of sys/nvidia/ioctl/nvidia_uvm_ioctl.h
  * have exactly the sizes, alignments and field offsets the specification
  * gives (uvm-spec r1, 01-user-abi.md section 5 and section 2.5), and the
  * request numbers and status codes are the specification's.  Every check
@@ -16,8 +16,8 @@
 #include <stddef.h>
 #include <stdio.h>
 
-#include "nvidia_uvm_ioctl.h"
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 /* CPD-OFF -- one compile-time assertion per field of the ABI: the repetition is the layout */
 #define SZ(t, n)	_Static_assert(sizeof(t) == (n), #t " size")

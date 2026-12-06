@@ -33,7 +33,7 @@
 #include <stdint.h>
 #endif
 
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 enum uvm_mobj_state { UVM_MOBJ_LINKED = 1, UVM_MOBJ_DETACHED };
 enum uvm_mobj_event { UVM_MOBJ_PAGER_DTOR = 1, UVM_MOBJ_VAS_DESTROY };

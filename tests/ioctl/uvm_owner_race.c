@@ -55,7 +55,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
 #include "uvm_owner_args.h"
 #include "uvm_rm_client.h"
 

@@ -20,7 +20,7 @@
 #include <stdint.h>
 #include <sys/time.h>
 #endif
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 /*
  * The GPU's DMA tag is as large as its largest allocation and no larger:

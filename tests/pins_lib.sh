@@ -35,17 +35,30 @@ pin_dead() {
 
 # pin_flat SRCDIR DESTDIR: every .c and .h file under SRCDIR (the module sources live in subdirectories by
 # domain) copied flat into DESTDIR.  The pins name a file, not its directory, so a file may move between
-# directories of the tree without its pins changing.  A basename that exists twice is an error (the view would
-# silently keep one of the two); the headers a module build generates are not sources and are left out.
+# directories of the tree without its pins changing.  A basename that exists twice is an error and nothing
+# is copied (the view would silently keep one of the two).  The headers a module build generates in the
+# source directory (*_if.h, vnode_if*.h, opt_*.h) are left out.  Callers must stop when this returns non-zero.
 pin_flat() {
-	mkdir -p "$2" || return 1
-	find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -name '*_if*.h' ! -name 'opt_*.h' | while read -r _f; do
-		if [ -e "$2/$(basename "$_f")" ]; then
-			echo "pin_flat: $(basename "$_f") exists twice under $1 (second copy: $_f)" >&2
-			exit 1
-		fi
-		cp "$_f" "$2"/ || exit 1
-	done
+	_pf_tmp=$(mktemp "${TMPDIR:-/tmp}/pin_flat.XXXXXX") || return 1
+	if ! find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -name '*_if.h' ! -name 'vnode_if*.h' \
+	    ! -name 'opt_*.h' > "$_pf_tmp"; then
+		rm -f "$_pf_tmp"
+		return 1
+	fi
+	_pf_dup=$(awk -F/ '{ n[$NF]++ } END { for (k in n) if (n[k] > 1) print k }' "$_pf_tmp")
+	if [ -n "$_pf_dup" ]; then
+		echo "pin_flat: a file name exists twice under $1: $_pf_dup (rename one of the files)" >&2
+		rm -f "$_pf_tmp"
+		return 1
+	fi
+	mkdir -p "$2" || { rm -f "$_pf_tmp"; return 1; }
+	while read -r _f; do cp "$_f" "$2"/ || { rm -f "$_pf_tmp"; return 1; }; done < "$_pf_tmp"
+	rm -f "$_pf_tmp"
+}
+
+# pin_flat_or_die SRCDIR DESTDIR: pin_flat, and stop the test when it fails
+pin_flat_or_die() {
+	pin_flat "$1" "$2" || { echo "FAIL pin_flat: no flat view of $1 (the cause is above)"; exit 1; }
 }
 
 # mutation self-test: pin_mutate NAME PIN_FN FILE SED_EXPR  (PIN_FN takes the sys directory)
@@ -54,7 +67,7 @@ pin_flat() {
 pin_mutate() {
 	_name=$1; _fn=$2; _file=$3; _expr=$4
 	_d=$PIN_TMP/m.$$.$PIN_N; PIN_N=$((PIN_N + 1))
-	pin_flat "$SYS" "$_d"
+	pin_flat "$SYS" "$_d" || { echo "FAIL self-test $_name: pin_flat failed"; rc=1; return; }
 	if ! sed -e "$_expr" "$_d/$_file" > "$_d/$_file.new" || cmp -s "$_d/$_file" "$_d/$_file.new"; then
 		echo "FAIL self-test $_name: the mutation changed nothing"; rc=1; return
 	fi

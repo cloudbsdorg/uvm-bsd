@@ -43,7 +43,7 @@
 #include <stdbool.h>
 #endif
 
-#include "nvidia_uvm_rm.h"
+#include "nvidia/gpu/nvidia_uvm_rm.h"
 
 /* the state of the frame buffer information of a GPU */
 enum uvm_fb_state {

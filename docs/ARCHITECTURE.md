@@ -69,8 +69,12 @@ is recorded in the report of each phase and revisited when one exists.
 
 ## The move
 
-The present phase-1 code lives flat in `sys/`.  The split is done as
-opencode rounds, each a reviewed commit:
+The backend lives in `sys/nvidia/`, by domain: `ioctl/` (the dispatcher, the
+user ABI and status headers, client ownership), `gpu/` (the GPU object, the RM
+glue and interface header, the backend hookup), `channel/`, `faults/`,
+`page_tree/` (page trees and PTE encoders) and `hal/` (method encoders).  Module
+glue (`uvm_main.c`, `uvm_mmap.c`, `uvm.h`) stays in `sys/`, the VA space in
+`sys/va_space/`.  The split was done as opencode rounds, each a reviewed commit:
 
 1. the ops table header and this document (no behaviour change);
 2. the core: range tree, VA space bookkeeping, range groups, the fault
@@ -82,6 +86,6 @@ opencode rounds, each a reviewed commit:
    trees, channels, fault decoding; the module links both.
    The device registry and the backend registration are done
    (`sys/core/uvm_core_device.[ch]`, `sys/core/uvm_core_os.h`,
-   `sys/uvm_backend_nvidia.c`): a GPU registered with a VA space is also a
+   `sys/nvidia/gpu/uvm_backend_nvidia.c`): a GPU registered with a VA space is also a
    core device, probed by its UUID; the RM client handles of a registration
    stay a backend-side argument because they are RM-specific.

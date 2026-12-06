@@ -6,7 +6,7 @@
  * uvm_channel.c - the channel manager: channel creation, copy engine choice and the manager lifetime (04 section 2)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 /*
  * uvm_channel_init_push - the channel's first work: the pushbuffer segment

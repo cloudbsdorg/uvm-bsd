@@ -16,7 +16,7 @@
  * call - zero, that is, NV_OK - and never sees the module's answer.
  *
  * The rule the module and this test share is UVM_RM_STATUS_OFFSET() in
- * sys/nvidia_uvm_ioctl.h.  This test checks three things per structure:
+ * sys/nvidia/ioctl/nvidia_uvm_ioctl.h.  This test checks three things per structure:
  * the ABI facts (the size and the rmStatus offset the specification
  * gives), that the shared rule agrees with the ABI, and that a status
  * written with the shared rule is the one a reader at the ABI's offset
@@ -31,8 +31,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "nvidia_uvm_ioctl.h"
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 static int failures;
 
@@ -40,7 +40,7 @@ static int failures;
  * Every parameter structure the module's request table answers, with the
  * size and the rmStatus offset uvm-spec r1 gives (01-user-abi.md section 5
  * and section 7.1).  A request added to the module's table needs a row
- * here: the table in sys/uvm_ioctl.c and this one must name the same
+ * here: the table in sys/nvidia/ioctl/uvm_ioctl.c and this one must name the same
  * structures.
  */
 #define	CASE(type, spec_size, spec_offset)					\

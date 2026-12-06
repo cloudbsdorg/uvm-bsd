@@ -132,7 +132,7 @@ else
 	fi
 fi
 
-# The frame buffer rules live in sys/uvm_fb_state.h, and the unit test above
+# The frame buffer rules live in sys/nvidia/gpu/uvm_fb_state.h, and the unit test above
 # checks what they decide.  That only protects the module if the kernel code
 # asks the rules instead of deciding on its own, so the two call sites are
 # pinned: the registration must take the PMA path from the verdict, and the
@@ -192,24 +192,24 @@ mutant_differs() {
 	return 0
 }
 
-if check_gpu_fb_wiring "$REPO/sys/uvm_gpu.c"; then
-	echo "ok   sys/uvm_gpu.c takes the PMA path from the frame buffer verdict"
+if check_gpu_fb_wiring "$REPO/sys/nvidia/gpu/uvm_gpu.c"; then
+	echo "ok   sys/nvidia/gpu/uvm_gpu.c takes the PMA path from the frame buffer verdict"
 else
-	echo "FAIL sys/uvm_gpu.c does not take the PMA path from the frame buffer verdict"
+	echo "FAIL sys/nvidia/gpu/uvm_gpu.c does not take the PMA path from the frame buffer verdict"
 	rc=1
 fi
-if check_channel_fb_wiring "$REPO/sys/uvm_channel.c"; then
-	echo "ok   sys/uvm_channel.c takes the GPFIFO path from the frame buffer verdict"
+if check_channel_fb_wiring "$REPO/sys/nvidia/channel/uvm_channel.c"; then
+	echo "ok   sys/nvidia/channel/uvm_channel.c takes the GPFIFO path from the frame buffer verdict"
 else
-	echo "FAIL sys/uvm_channel.c does not take the GPFIFO path from the frame buffer verdict"
+	echo "FAIL sys/nvidia/channel/uvm_channel.c does not take the GPFIFO path from the frame buffer verdict"
 	rc=1
 fi
 
 # the unit test must fail when the rules themselves are broken
-mkdir -p "$T/mutant_hdr"
-sed 's/return (UVM_FB_BROKEN);/return (UVM_FB_ABSENT);/' "$REPO/sys/uvm_fb_state.h" \
-    >"$T/mutant_hdr/uvm_fb_state.h"
-if ! mutant_differs "$REPO/sys/uvm_fb_state.h" "$T/mutant_hdr/uvm_fb_state.h" \
+mkdir -p "$T/mutant_hdr/nvidia/gpu"
+sed 's/return (UVM_FB_BROKEN);/return (UVM_FB_ABSENT);/' "$REPO/sys/nvidia/gpu/uvm_fb_state.h" \
+    >"$T/mutant_hdr/nvidia/gpu/uvm_fb_state.h"
+if ! mutant_differs "$REPO/sys/nvidia/gpu/uvm_fb_state.h" "$T/mutant_hdr/nvidia/gpu/uvm_fb_state.h" \
     "the broken-frame-buffer mutant"; then
 	rc=1
 elif ! cc -std=c11 -Wall -Wextra -Werror -I "$T/mutant_hdr" -I "$REPO/sys" \
@@ -224,8 +224,8 @@ else
 	echo "ok   the fb_state test fails on a mutant that calls broken information absent"
 fi
 sed 's/return (UVM_FB_GPFIFO_SYSMEM_NO_VIDEO);/return (UVM_FB_GPFIFO_VIDEO);/' \
-    "$REPO/sys/uvm_fb_state.h" >"$T/mutant_hdr/uvm_fb_state.h"
-if ! mutant_differs "$REPO/sys/uvm_fb_state.h" "$T/mutant_hdr/uvm_fb_state.h" \
+    "$REPO/sys/nvidia/gpu/uvm_fb_state.h" >"$T/mutant_hdr/nvidia/gpu/uvm_fb_state.h"
+if ! mutant_differs "$REPO/sys/nvidia/gpu/uvm_fb_state.h" "$T/mutant_hdr/nvidia/gpu/uvm_fb_state.h" \
     "the GPFIFO placement mutant"; then
 	rc=1
 elif ! cc -std=c11 -Wall -Wextra -Werror -I "$T/mutant_hdr" -I "$REPO/sys" \
@@ -243,8 +243,8 @@ fi
 # the pins must fail when the call sites ignore the helper result
 mkdir -p "$T/mutant"
 sed 's/if (pma_verdict.decision == UVM_FB_PMA_FAIL) {/if (0 \&\& pma_verdict.decision == UVM_FB_PMA_FAIL) {/' \
-    "$REPO/sys/uvm_gpu.c" >"$T/mutant/uvm_gpu.c"
-if ! mutant_differs "$REPO/sys/uvm_gpu.c" "$T/mutant/uvm_gpu.c" "the PMA call-site mutant"; then
+    "$REPO/sys/nvidia/gpu/uvm_gpu.c" >"$T/mutant/uvm_gpu.c"
+if ! mutant_differs "$REPO/sys/nvidia/gpu/uvm_gpu.c" "$T/mutant/uvm_gpu.c" "the PMA call-site mutant"; then
 	rc=1
 elif check_gpu_fb_wiring "$T/mutant/uvm_gpu.c"; then
 	echo "FAIL the PMA pin passes on a mutant that ignores the verdict"
@@ -253,8 +253,8 @@ else
 	echo "ok   the PMA pin fails on a mutant that ignores the verdict"
 fi
 sed 's/mgr->gpfifo_sysmem = uvm_fb_gpfifo_is_sysmem(place);/mgr->gpfifo_sysmem = false;/' \
-    "$REPO/sys/uvm_channel.c" >"$T/mutant/uvm_channel.c"
-if ! mutant_differs "$REPO/sys/uvm_channel.c" "$T/mutant/uvm_channel.c" \
+    "$REPO/sys/nvidia/channel/uvm_channel.c" >"$T/mutant/uvm_channel.c"
+if ! mutant_differs "$REPO/sys/nvidia/channel/uvm_channel.c" "$T/mutant/uvm_channel.c" \
     "the GPFIFO call-site mutant"; then
 	rc=1
 elif check_channel_fb_wiring "$T/mutant/uvm_channel.c"; then
@@ -264,8 +264,8 @@ else
 	echo "ok   the GPFIFO pin fails on a mutant that ignores the verdict"
 fi
 sed 's/sysmem_requested = (uvm.sysmem_gpfifo != 0);/sysmem_requested = (uvm.sysmem_gpfifo != 0); if (uvm.sysmem_gpfifo == 0) sysmem_requested = false;/' \
-    "$REPO/sys/uvm_channel.c" >"$T/mutant/uvm_channel.c"
-if ! mutant_differs "$REPO/sys/uvm_channel.c" "$T/mutant/uvm_channel.c" \
+    "$REPO/sys/nvidia/channel/uvm_channel.c" >"$T/mutant/uvm_channel.c"
+if ! mutant_differs "$REPO/sys/nvidia/channel/uvm_channel.c" "$T/mutant/uvm_channel.c" \
     "the tunable double-read mutant"; then
 	rc=1
 elif check_channel_fb_wiring "$T/mutant/uvm_channel.c"; then

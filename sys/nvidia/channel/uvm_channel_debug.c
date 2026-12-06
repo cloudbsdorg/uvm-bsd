@@ -6,14 +6,21 @@
  * uvm_channel_debug.c - hw.nvidia_uvm.debug_push diagnostics: the method stream, GPFIFO entry and channel state of the first pushes (reads state only)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 /*
  * hw.nvidia_uvm.debug_push diagnostics: the method stream, GPFIFO entry,
  * GP_PUT and doorbell of the first N pushes, and the GPU VAs involved.
  * Reads state only; it never changes what is sent to the GPU.
  */
-unsigned uvm_debug_pushes_logged;
+static unsigned uvm_debug_pushes_logged;
+
+/* count one push as logged: the limit lives in uvm_debug_push_enabled, so only this file changes the counter */
+void
+uvm_debug_push_done(void)
+{
+	uvm_debug_pushes_logged++;
+}
 
 bool
 uvm_debug_push_enabled(void)

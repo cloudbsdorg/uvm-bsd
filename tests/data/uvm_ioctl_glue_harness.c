@@ -4,7 +4,7 @@
  *
  * uvm_ioctl_glue_harness.c - behaviour test of the REAL glue that turns the
  * ownership verdict into a refusal (Track #2373): uvm_client_hold,
- * uvm_client_release and the five request handlers of sys/uvm_ioctl.c, extracted
+ * uvm_client_release and the five request handlers of sys/nvidia/ioctl/uvm_ioctl.c, extracted
  * comment-stripped by tests/client_owner_glue_test.sh into uvm_glue.inc and
  * compiled here against fakes of fget/fdrop/cap_rights, of nvUvmInterfaceClient
  * Hold/Release and of the VA-space operations that reach RM.  Every request is
@@ -16,8 +16,8 @@
 #include <string.h>
 #include <errno.h>
 
-#include "nvidia_uvm_ioctl.h"
-#include "uvm_client_owner.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/uvm_client_owner.h"
 
 struct thread { int x; };
 struct file { int id; };

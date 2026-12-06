@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "uvm_pt_refs.h"
+#include "nvidia/page_tree/uvm_pt_refs.h"
 
 static int fails;
 

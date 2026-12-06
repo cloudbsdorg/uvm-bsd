@@ -26,7 +26,7 @@
 #include <sys/ioccom.h>
 #endif
 
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 /* 2.5 primitive types */
 typedef uint8_t		NvU8;

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * fb_state_test.c - the rules for a GPU without video memory
- * (sys/uvm_fb_state.h): the state of the frame buffer information, what a
+ * (sys/nvidia/gpu/uvm_fb_state.h): the state of the frame buffer information, what a
  * missing PMA object means on each state, and where the GPFIFO ring and
  * the PUT word go.
  *
@@ -16,14 +16,14 @@
  * failed; a row reports the line it is written on.
  *
  * The last two sections drive the same helpers through fakes, the way
- * sys/uvm_gpu.c and sys/uvm_channel.c do, so that the transitions the
+ * sys/nvidia/gpu/uvm_gpu.c and sys/nvidia/channel/uvm_channel.c do, so that the transitions the
  * kernel code makes are checked here row by row.
  */
 
 #include <stdio.h>
 #include <string.h>
 
-#include "uvm_fb_state.h"
+#include "nvidia/gpu/uvm_fb_state.h"
 
 static int fails;
 
@@ -65,7 +65,7 @@ fake_rm_init(struct fake_rm *rm, NV_STATUS fb_status, NV_STATUS pma_status)
 }
 
 /*
- * fake_register - the registration of sys/uvm_gpu.c with the RM replaced by
+ * fake_register - the registration of sys/nvidia/gpu/uvm_gpu.c with the RM replaced by
  * the fake: the same helpers, the same branches.
  */
 static void
@@ -92,7 +92,7 @@ fake_register(struct fake_rm *rm, const UvmGpuFbInfo *fb)
 }
 
 /*
- * fake_channel_alloc - the channel allocation of sys/uvm_channel.c with the
+ * fake_channel_alloc - the channel allocation of sys/nvidia/channel/uvm_channel.c with the
  * RM replaced by the fake: the placement, then the buffer locations that
  * the channel allocation asks for.
  */

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * hal_encode_test.c - the pure method, GPFIFO-entry and fault-entry
- * encoders of sys/uvm_hal_methods.h produce the bit patterns of uvm-spec r1,
+ * encoders of sys/nvidia/hal/uvm_hal_methods.h produce the bit patterns of uvm-spec r1,
  * 04-channels-and-copy-engine.md section 1 and 12-hal-per-generation.md
  * sections 1, 5 and 7, for the Blackwell GB20x host class (0xCA6F) and
  * copy class (0xCAB5), and the generation tables answer as section 12 says.
@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "uvm_hal_methods.h"
+#include "nvidia/hal/uvm_hal_methods.h"
 
 static int fails;
 

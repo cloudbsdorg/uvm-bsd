@@ -6,7 +6,7 @@
  * uvm_channel_progress.c - tracking semaphores, completion progress and the pushbuffer slots (04 sections 2.1 and 2.3)
  */
 
-#include "uvm_channel_priv.h"
+#include "nvidia/channel/uvm_channel_priv.h"
 
 /*
  * uvm_channel_observe - fold the 32-bit payload the GPU released into the
