@@ -8,7 +8,7 @@
  * the PUT word go.
  *
  * The descriptions used are the ones RM gives: all zero for a zero-FB GPU
- * (GB10), a heap and an allocatable range for a discrete GPU, and the same
+ * (the GB10, answered by uvm_gb10_fb_info), a heap and an allocatable range for a discrete GPU, and the same
  * heap with bZeroFb set for a GPU whose frame buffer RM calls broken.
  *
  * The cases are tables.  Every row is one of the checks that main() used to
@@ -24,6 +24,7 @@
 #include <string.h>
 
 #include "nvidia/gpu/uvm_fb_state.h"
+#include "nvidia/platform/gb10/uvm_gb10_fb.h"
 
 static int fails;
 
@@ -154,6 +155,8 @@ fb_desc_info(enum fb_desc desc, UvmGpuFbInfo *fb)
 		fb->staticBar1Size = 1;
 		break;
 	case DESC_ZERO:
+		uvm_gb10_fb_info(fb);	/* the GB10 gives the all-zero description */
+		break;
 	case DESC_EMPTY_BROKEN:
 		break;
 	}

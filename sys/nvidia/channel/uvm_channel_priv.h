@@ -31,19 +31,7 @@
 /* count one push as logged by the hw.nvidia_uvm.debug_push diagnostics (the limit is checked by uvm_debug_push_enabled) */
 void uvm_debug_push_done(void);
 
-/*
- * order the CPU's writes to the pushbuffer, GPFIFO and GP_PUT before the doorbell write: a dsb sy on arm64,
- * since the doorbell is Device memory, a full barrier elsewhere
- */
-static inline void
-uvm_doorbell_barrier(void)
-{
-#if defined(__aarch64__)
-	__asm __volatile("dsb sy" ::: "memory");
-#else
-	mb();
-#endif
-}
+#include "nvidia/platform/uvm_platform_arch.h"	/* uvm_doorbell_barrier() */
 
 NV_STATUS uvm_channel_wait_value(struct uvm_channel *ch, uint64_t value);
 void uvm_debug_log_gpfifo(const struct uvm_channel *ch, uint32_t index, uint64_t entry);

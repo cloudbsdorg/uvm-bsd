@@ -5,7 +5,7 @@
  * uvm_fb_state.h - what follows from a GPU that has no video memory, as
  * pure functions so that userland tests check every row.
  *
- * An integrated GPU (the GB10 SoC, chip GB20B) has no frame buffer: all of
+ * An integrated GPU has no frame buffer: all of
  * its memory is system memory.  RM marks such a GPU "zero FB" and then
  *   - returns the frame buffer description zeroed: it skips the queries and
  *     clears the whole structure, so the bZeroFb field reads false there
@@ -25,12 +25,14 @@
  *                  reserved heap or an allocatable address is present and
  *                  RM does not call the frame buffer broken;
  *   UVM_FB_ABSENT  RM cleared the whole description: this GPU has no video
- *                  memory at all (the integrated GB10);
+ *                  memory at all (an integrated GPU);
  *   UVM_FB_BROKEN  the information is broken or missing: the request for
  *                  the description failed, or RM calls the frame buffer
  *                  broken (bZeroFb) while describing a heap, or the
  *                  description is empty although the RM hands out a PMA
  *                  object (a PMA exists only where there is video memory).
+ *
+ * The platform that gives such a description is named in sys/nvidia/platform/<platform>/, not here.
  *
  * The rules live here as pure functions, so that the userland unit test
  * checks every row of them and the kernel code only applies them.

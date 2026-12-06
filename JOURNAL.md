@@ -138,8 +138,14 @@ Work order (the F6 brief of the domain-layout audit); every step is behaviour pr
   invented classes and engine ids) through UVM_HAL_GENERATION_REGISTER from the test alone, and checks lookup, class
   judgement, the engine id map and that the real rows are untouched; it names no real generation (it takes any other registered
   row) and fails when the registration is missing, so it can fail.  The commit touches no sys/nvidia/chips directory.
-Resume: step 6 (README map complete for every header; the frame buffer rules of uvm_fb_state.h and the arm64 doorbell
-barrier of the channel code move to platform homes under sys/nvidia/platform/).
+- Step 6 (map and platform homes): the README layout table has one row per source and header of sys/ (the core and
+  the chip directories are rows of their own) and run_unit_tests.sh checks it against the tree in both directions;
+  the GB10 frame buffer fact (all-zero description from RM, chip GB20B) is sys/nvidia/platform/gb10/uvm_gb10_fb.h
+  and uvm_fb_state.h names no platform; the arm64 doorbell barrier is sys/nvidia/platform/aarch64/uvm_arch_aarch64.h
+  (every other architecture uses uvm_arch_generic.h, a full barrier as before), picked by sys/nvidia/platform/uvm_platform_arch.h (file names stay unique across the tree); run_unit_tests.sh checks that no file
+  outside sys/nvidia/platform names a platform or a CPU architecture.  nm is unchanged (the barrier is still inline).
+Done: all six steps.  Left for the owner: push the branch and merge after review; the open review items are in the
+commit messages (Review-open lines).
 Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for "Linker: LLD" in
 `readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
 `sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then

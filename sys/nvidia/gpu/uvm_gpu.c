@@ -16,8 +16,8 @@
  * page directory for the internal address space therefore stays in place.
  * The GPU memory manager (PMM) does not exist yet either: nothing in phase
  * 1 allocates video memory, so the PMA eviction callbacks registered here
- * answer that they have nothing to give.  A GPU without video memory (the
- * GB10 SoC) has no PMA at all: RM answers NV_ERR_OBJECT_NOT_FOUND for the
+ * answer that they have nothing to give.  A GPU without video memory (an
+ * integrated GPU) has no PMA at all: RM answers NV_ERR_OBJECT_NOT_FOUND for the
  * PMA object there, gpu->pma stays NULL and no callback is registered
  * (uvm_fb_state.h has the rule).
  */

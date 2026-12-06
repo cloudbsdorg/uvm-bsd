@@ -72,7 +72,10 @@ is recorded in the report of each phase and revisited when one exists.
 The backend lives in `sys/nvidia/`, by domain: `ioctl/` (the dispatcher, the
 user ABI and status headers, client ownership), `gpu/` (the GPU object, the RM
 glue and interface header, the backend hookup), `channel/`, `faults/`,
-`page_tree/` (page trees and PTE encoders) and `hal/` (method encoders).  Module
+`page_tree/` (page trees and PTE encoders) and `hal/` (method encoders and the
+generation registry), with the per-generation data in `chips/<generation>/` and the
+platform data in `platform/` (`gb10/` for the GB10 SoC, `aarch64/` and `generic/` for the
+CPU-architecture hooks).  Module
 glue (`uvm_main.c`, `uvm_mmap.c`, `uvm.h`) stays in `sys/`, the VA space in
 `sys/va_space/`.  The split was done as opencode rounds, each a reviewed commit:
 

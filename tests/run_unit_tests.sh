@@ -77,6 +77,55 @@ else
 	rc=1
 fi
 
+# domain layout (skills/domain-layout): the module code outside sys/nvidia/platform names no platform and no CPU
+# architecture; the GB10 specifics live in sys/nvidia/platform/gb10 and the architecture hooks in
+# sys/nvidia/platform/<arch>.  The check has a control: a planted file with each word must be found.
+layout_hits() {	# layout_hits <dir>: lines naming a platform or a CPU architecture, the platform directory excluded
+	# excluded: the platform directory, the Linux bridge (its own module), the headers a module build generates
+	find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -path '*/nvidia/platform/*' ! -path '*/sys/linux/*' ! -name '*_if.h' ! -name 'vnode_if*.h' ! -name 'opt_*.h' \
+	    -exec grep -nEi 'gb10($|[^0-9])|gb20b|__aarch64__|__amd64__|__x86_64__' {} + | grep -v 'nvidia-gb10-freebsd'
+}
+# the control: one planted file per word, each must be found on its own
+layout_ok=1
+mkdir -p "$T/layout-plant"
+for word in __aarch64__ __amd64__ __x86_64__ GB10 GB20B; do
+	rm -f "$T/layout-plant"/*.c
+	printf '%s\n' "/* $word */" > "$T/layout-plant/x.c"
+	[ -n "$(layout_hits "$T/layout-plant")" ] || { echo "FAIL the layout check does not find $word"; layout_ok=0; rc=1; }
+done
+if [ "$layout_ok" = 1 ] && [ -z "$(layout_hits "$REPO/sys")" ]; then
+	echo "ok   no platform or CPU architecture is named outside sys/nvidia/platform (and each planted word is found)"
+else
+	[ "$layout_ok" = 1 ] && echo "FAIL a platform or CPU architecture is named outside sys/nvidia/platform:" && layout_hits "$REPO/sys" | head -5
+	rc=1
+fi
+
+# map against the code (skills/domain-layout): every source and header of sys/ is a row of the README layout table,
+# and every sys/ path in that table exists; the core and chip directories are rows of their own
+map_missing() {	# map_missing <repo>: prints each file not on the map and each map row without a file
+	( cd "$1" || exit 1
+	find sys -type f \( -name '*.c' -o -name '*.h' \) ! -name '*_if*.h' ! -name 'opt_*.h' ! -path 'sys/core/*' ! -path 'sys/nvidia/chips/*' |
+	    sort | while read -r _f; do grep -qF "\`$_f\`" README.md || echo "not on the map: $_f"; done
+	sed -n 's/^| `\(sys\/[^`]*\)` |.*/\1/p' README.md | grep -v '<generation>' | while read -r _p; do
+		[ -e "$_p" ] || echo "map row without a file: $_p"
+	done )
+}
+mkdir -p "$T/map-plant/sys/x" "$T/map-plant/sys/nvidia"
+cp "$REPO/README.md" "$T/map-plant/README.md"
+cp -R "$REPO/sys/core" "$REPO/sys/va_space" "$REPO/sys/linux" "$REPO/sys/nvidia" "$T/map-plant/sys/" 2>/dev/null
+cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/map-plant/sys/" 2>/dev/null
+: > "$T/map-plant/sys/x/new_file.c"
+printf '%s\n' '| `sys/bogus.c` | a row without a file |' >> "$T/map-plant/README.md"
+_plant_out=$(map_missing "$T/map-plant")
+if [ -z "$(map_missing "$REPO")" ] && printf '%s\n' "$_plant_out" | grep -qx 'not on the map: sys/x/new_file.c' &&
+    printf '%s\n' "$_plant_out" | grep -qx 'map row without a file: sys/bogus.c'; then
+	echo "ok   every source and header of sys/ is on the README map and every map row has a file (both directions are caught on a planted tree)"
+else
+	echo "FAIL the README map and the tree disagree (or a planted difference was not caught):"
+	map_missing "$REPO" | head -8
+	rc=1
+fi
+
 # the pure rules only protect the module if the kernel code calls them: a
 # removed call leaves the userland tests green, so pin the call sites
 for pat in 'sys/uvm_main.c:uvm_open_admit(uvm.unloading)' 'sys/uvm_main.c:uvm_unload_busy(' \
