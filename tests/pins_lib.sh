@@ -61,6 +61,22 @@ pin_flat_or_die() {
 	pin_flat "$1" "$2" || { echo "FAIL pin_flat: no flat view of $1 (the cause is above)"; exit 1; }
 }
 
+# pin_inline SRC OUT: SRC with every include of a split-out part header of the ioctl test programs replaced by the
+# header's text.  The test programs keep their long functions in static headers (uvm_owner_probe_*.h and the like);
+# the tests that read, mutate or copy such a program work on the one text.
+pin_inline() {
+	awk -v dir="$(dirname "$1")" 'BEGIN { bad = 0 }
+	    /^#include "uvm_(owner_probe|owner_race|ioctl_test)_[a-z]+\.h"/ {
+		f = $2; gsub(/"/, "", f); path = dir "/" f
+		n = 0
+		while ((r = (getline l < path)) > 0) { print l; n++ }
+		close(path)
+		if (r < 0 || n == 0) { print "pin_inline: cannot read " path > "/dev/stderr"; bad = 1 }
+		next }
+	    { print }
+	    END { exit bad }' "$1" > "$2"
+}
+
 # mutation self-test: pin_mutate NAME PIN_FN FILE SED_EXPR  (PIN_FN takes the sys directory)
 #   copies $SYS to a scratch directory, applies the sed expression to FILE
 #   there, and requires the pin function to fail.

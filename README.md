@@ -152,6 +152,13 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/platform/generic/uvm_arch_generic.h` | the hooks for every other CPU architecture (amd64 included) |
 | `tests/unit/` | userland unit tests of the pure parts, each written red first; `hal_fixture_test.c` registers an invented generation |
 | `tests/ioctl/uvm_ioctl_test.c` | the ioctl harness of the test plan (section 1), native and Linux builds |
+| `tests/ioctl/uvm_ioctl_test_base.h` | the includes, the CHECK macro, the ioctl helpers and the node and fd state tests of the ioctl harness (static, included by it) |
+| `tests/ioctl/uvm_owner_probe.c` | the ownership probe: the two users, the request, the rows and the attack (the parts are the two headers below) |
+| `tests/ioctl/uvm_owner_probe_req.h` | the output helpers, the two sides, the ioctl and the request of the probe |
+| `tests/ioctl/uvm_owner_probe_rows.h` | the GPU node choice, the result rows and the attack of the probe |
+| `tests/ioctl/uvm_owner_race.c` | the ownership race loops: the loop table, the strangers and the watchdog |
+| `tests/ioctl/uvm_owner_race_threads.h` | the RM calls, thread bodies and the thread runner of the race loops |
+| `tests/ioctl/uvm_owner_race_procs.h` | the two-process helpers and loops 3 and 4 of the race loops |
 | `tests/ko_native_test.sh` | `nvidia-uvm.ko` declares and imports nothing from the Linux layer or LinuxKPI; the bridge is the negative control |
 | `tests/amd64_cross_check.sh` | compiles every module source for amd64 with the kernel's flags |
 | `man/nvidia-uvm.4` | the manual page |

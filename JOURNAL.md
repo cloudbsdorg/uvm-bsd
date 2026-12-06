@@ -178,3 +178,9 @@ Resume: step (C).
   registration (`.supported` in the generation description), the refusal log no longer names a chip; the file headers
   of uvm_gpu.c and uvm_page_tree.c, dropped by the previous split, are restored in their priv headers.
 Resume: step (D) (the three ioctl tests), then the audit.
+- (D) done: the three over-budget ioctl test programs keep their long functions in static part headers
+  (uvm_ioctl_test_base.h, uvm_owner_probe_req.h and _rows.h, uvm_owner_race_threads.h and _procs.h; each program is
+  still one translation unit, so every build line is unchanged); the tests that read, mutate or copy a program work on
+  its inlined text (pin_inline).  Audit (domain-layout skill, 1 to 7) run over the tree: only uvm_ioctl.c is over
+  budget (see (B)); no hits for 2, 3a, 3b (the literals found are named ABI and hardware constants), 4 ok, 5 one CHIPS word.
+Done: second pass, except uvm_ioctl.c.

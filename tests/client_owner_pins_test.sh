@@ -34,6 +34,11 @@ WORK=${GB10_WORK:-$HOME/work/gb10}
 mkdir -p "$WORK/tmp"
 T=$(mktemp -d "$WORK/tmp/client-owner-pins.XXXXXXXX")
 trap 'rm -rf "$T"' EXIT HUP INT QUIT TERM
+
+# the ioctl test programs with their part headers inlined (see pin_inline)
+[ -n "$(command -v pin_inline)" ] || { . "$TESTSDIR/pins_lib.sh"; }
+INL=$T/inl; mkdir -p "$INL"
+for _p in uvm_owner_probe uvm_owner_race uvm_ioctl_test; do pin_inline "$TESTSDIR/ioctl/$_p.c" "$INL/$_p.c" || { echo "FAIL pin_inline: $_p"; exit 1; }; done
 . "$TESTSDIR/pins_lib.sh"
 
 # check_tree <sys dir>: prints one line per problem; no output = clean
@@ -170,16 +175,16 @@ probe_rows() {	# probe_rows <probe source>: prints each missing row
 		grep -qF -- "$row" "$1" || echo "uvm_owner_probe.c lost the row: $row"
 	done
 }
-if [ -z "$(probe_rows "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "ok   the probe keeps its control rows"; else echo "FAIL probe rows:"; probe_rows "$REPO/tests/ioctl/uvm_owner_probe.c"; rc=1; fi
-grep -v 'own fd, own handle (owner)' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut"
+if [ -z "$(probe_rows "$INL/uvm_owner_probe.c")" ]; then echo "ok   the probe keeps its control rows"; else echo "FAIL probe rows:"; probe_rows "$INL/uvm_owner_probe.c"; rc=1; fi
+grep -v 'own fd, own handle (owner)' "$INL/uvm_owner_probe.c" > "$T/probe.mut"
 if [ -z "$(probe_rows "$T/probe.mut")" ]; then echo "FAIL plant probe-owner-row-dropped stays green"; rc=1; else echo "ok   plant probe-owner-row-dropped is red"; fi
 
-grep -v 'a dup of own fd with a limited ioctl list, own handle' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut2"
-if cmp -s "$REPO/tests/ioctl/uvm_owner_probe.c" "$T/probe.mut2"; then echo "FAIL plant probe-limited-row-dropped changed nothing"; rc=1
+grep -v 'a dup of own fd with a limited ioctl list, own handle' "$INL/uvm_owner_probe.c" > "$T/probe.mut2"
+if cmp -s "$INL/uvm_owner_probe.c" "$T/probe.mut2"; then echo "FAIL plant probe-limited-row-dropped changed nothing"; rc=1
 elif [ -z "$(probe_rows "$T/probe.mut2")" ]; then echo "FAIL plant probe-limited-row-dropped stays green"; rc=1; else echo "ok   plant probe-limited-row-dropped is red"; fi
 
 # the race loops prove nothing when they did nothing: the vacuity rule is in one place and sets "bad"
-RACE=$REPO/tests/ioctl/uvm_owner_race.c
+RACE=$INL/uvm_owner_race.c
 race_pins() {	# race_pins <source>: prints each problem
 	pin_strip "$1" > "$T/race.stripped"
 	# the vacuity rule is run, not read: the function is cut out of the source and fed rows
@@ -346,11 +351,11 @@ boot_pins() {	# boot_pins <script> <probe source>
 		  if [ -n "$msg" ]; then case $out in *"$msg"*) ;; *) echo "validation fixture $name: said '$out', wanted '$msg'" ;; esac; fi )
 	done
 }
-if [ -z "$(boot_pins "$BOOT" "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "ok   the boot script: refusal field, row reading on fixtures, RE-RUN, validation, busy device"; else echo "FAIL boot script:"; boot_pins "$BOOT" "$REPO/tests/ioctl/uvm_owner_probe.c"; rc=1; fi
+if [ -z "$(boot_pins "$BOOT" "$INL/uvm_owner_probe.c")" ]; then echo "ok   the boot script: refusal field, row reading on fixtures, RE-RUN, validation, busy device"; else echo "FAIL boot script:"; boot_pins "$BOOT" "$INL/uvm_owner_probe.c"; rc=1; fi
 boot_plant() {	# boot_plant <name> <sed>
 	sed -e "$2" "$BOOT" > "$T/boot.mut"
 	if cmp -s "$BOOT" "$T/boot.mut"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
-	if [ -z "$(boot_pins "$T/boot.mut" "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+	if [ -z "$(boot_pins "$T/boot.mut" "$INL/uvm_owner_probe.c")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
 boot_plant no-rerun-verdict 's/say "RE-RUN"/say "FAIL"/'
 boot_plant no-busy-guard 's/another process holds \/dev\/nvidiactl/something/'
@@ -383,7 +388,7 @@ boot_plant loop5-cause-generic 's/could not be exercised/did no work/'
 boot_plant failed-arm-dead 's/"failed":true/"failed":nope/'
 boot_plant stale-busy-check 's/fstat.race/fstat.before/g'
 boot_plant vacuous-says-fail 's/say "RE-RUN loop/fail "loop/'
-sed -e 's/\\"refusal\\"/\\"refused_x\\"/' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut3"
+sed -e 's/\\"refusal\\"/\\"refused_x\\"/' "$INL/uvm_owner_probe.c" > "$T/probe.mut3"
 if [ -z "$(boot_pins "$BOOT" "$T/probe.mut3")" ]; then echo "FAIL plant probe-no-refusal-field stays green"; rc=1; else echo "ok   plant probe-no-refusal-field is red"; fi
 
 # the version pins the man page promises: a live MODULE_DEPEND on exactly version 2 (uvm_main.c; nvidia.ko's MODULE_VERSION is pinned in nvidia-gb10-freebsd tests/client_owner_test.sh)
@@ -502,15 +507,16 @@ gid_checks() {	# gid_checks <dir>: prints one line per check that fails; nothing
 	return 0
 }
 GD=$T/gid-ok
-mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$GD/"
+mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$INL/uvm_owner_probe.c" "$INL/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$GD/"
 if ! gid_prog "$GD"; then echo "FAIL the probe or the race loops do not build with -Wall -Wextra -Werror: $(head -3 "$GD/err")"; rc=1
 elif [ -z "$(gid_checks "$GD")" ]; then echo "ok   -g and -t: empty, negative, junk, gid 0 and out-of-range values are refused by the parser; a valid one is not; the drop order is pinned"
 else echo "FAIL the -g and -t options:"; gid_checks "$GD"; rc=1; fi
 gid_plant() {	# gid_plant <name> <file> <sed> [<text the report must hold>]
 	_p=$T/gid-$1
-	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$_p/"
-	sed -e "$3" "$REPO/tests/ioctl/$2" > "$_p/$2"
-	if cmp -s "$REPO/tests/ioctl/$2" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$INL/uvm_owner_probe.c" "$INL/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$_p/"
+	if [ -f "$INL/$2" ]; then _src=$INL/$2; else _src=$REPO/tests/ioctl/$2; fi
+	sed -e "$3" "$_src" > "$_p/$2"
+	if cmp -s "$_src" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
 	if ! gid_prog "$_p"; then echo "FAIL plant $1 does not build: $(head -3 "$_p/err")"; rc=1; return; fi
 	_r=$(gid_checks "$_p")
 	if [ -z "$_r" ]; then echo "FAIL plant $1 stays green"; rc=1
@@ -662,7 +668,7 @@ group_plant node-group-unreadable-no-module 's/is the RM module (nvidia.ko) load
 # the ioctl suite must ask the shared rules (tests/ioctl/uvm_rm_node.h): a suite that decides for itself
 # would blame the module again, and the row that needs the RM node would fail for a caller that is simply
 # not in the node's group.  The row that needs no node stays unconditional.
-IOCTLSUITE=$REPO/tests/ioctl/uvm_ioctl_test.c
+IOCTLSUITE=$INL/uvm_ioctl_test.c
 suite_pins() {	# suite_pins <source>: prints one line per problem
 	grep -qF '#include "uvm_rm_node.h"' "$1" || echo "the ioctl suite does not include the rules of the RM node"
 	grep -qF 'uvm_rm_node_verdict(err)' "$1" || echo "the ioctl suite does not ask the rule for the verdict"

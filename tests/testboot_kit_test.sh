@@ -34,6 +34,11 @@ cleanup() {
 	rm -rf "$T"
 }
 trap cleanup EXIT
+
+# the ioctl test programs with their part headers inlined (see pin_inline)
+[ -n "$(command -v pin_inline)" ] || { . "$TESTSDIR/pins_lib.sh"; }
+INL=$T/inl; mkdir -p "$INL"
+for _p in uvm_owner_probe uvm_owner_race uvm_ioctl_test; do pin_inline "$TESTSDIR/ioctl/$_p.c" "$INL/$_p.c" || { echo "FAIL pin_inline: $_p"; exit 1; }; done
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 131' QUIT
@@ -251,7 +256,7 @@ grep -q 'bectl mount' "$T/be.log" && bad "make-be.sh went on without root and wi
 
 # ---- what is installed is the git archive of the commit; a dirty kit is refused (a real repository fixture)
 GR=$T/gitrepo
-mkdir -p "$GR/tests/ioctl" "$GR/sys"; cp -R "$KIT" "$GR/tests/ioctl/testboot"; cp "$REPO/tests/ioctl/run_owner_boot.sh" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_rm_client.h" "$REPO/tests/ioctl/rm_group.sh" "$GR/tests/ioctl/"; printf 'x\n' > "$GR/sys/uvm_main.c"
+mkdir -p "$GR/tests/ioctl" "$GR/sys"; cp -R "$KIT" "$GR/tests/ioctl/testboot"; cp "$REPO/tests/ioctl/run_owner_boot.sh" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO"/tests/ioctl/uvm_owner_*_*.h "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_rm_client.h" "$REPO/tests/ioctl/rm_group.sh" "$GR/tests/ioctl/"; printf 'x\n' > "$GR/sys/uvm_main.c"
 printf 'tests/ioctl/planted\n' > "$GR/.gitignore"
 gitq() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git -c init.templateDir= -c user.name=t -c user.email=t@t -C "$GR" "$@"; }
 gitq init -q && gitq add -A && gitq commit -q -m fixture
@@ -506,7 +511,7 @@ rm -rf "$LAY/locbad"; cp -R "$LAY/amp001" "$LAY/locbad"; echo "1 slot=0 function
 rm -rf "$LAY/locmissing"; cp -R "$LAY/amp001" "$LAY/locmissing"; echo "9 slot=0 function=0 dbsf=pci1:1:0:0" > "$LAY/locmissing/loc"
 cp "$T/list.save" "$T/rc/kit/SHA256-v6.txt"
 cp "$KIT/summarize.sh" "$T/rc/kit/summarize.sh"
-cp "$REPO/tests/ioctl/uvm_owner_race.c" "$T/rc/kit/repo/tests/ioctl/"
+cp "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO"/tests/ioctl/uvm_owner_race_*.h "$T/rc/kit/repo/tests/ioctl/"
 cat > "$T/rc/kit/repo/tests/ioctl/run_owner_boot.sh" <<'EOF'
 #!/bin/sh
 # a fake run_owner_boot.sh: a result directory with the verdict named by FAKE_VERDICT
@@ -615,7 +620,7 @@ grep -q 'uids 60003 60004 seconds 60 ko .*/nvidia.ko cuda /kit/cuda.sh' "$RUN"/w
 grep -q '"row":"test-uids","result":"pass","detail":"uids 60003 60004 60001 60002 are unused"' "$RUN/results.jsonl" && ok "rc: the uids checked include the race uids read from uvm_owner_race.c" || bad "rc: the race uids are not the ones of uvm_owner_race.c"
 grep -q '"row":"done","result":"info"' "$RUN/results.jsonl" && ok "rc: the done row is written" || bad "rc: no done row"
 tail -1 "$RUN/summary.txt" | grep -q '^GO$' && ok "rc: a PASS run is read as GO" || { cat "$RUN/summary.txt"; bad "rc: a PASS run is not GO"; }
-[ -f "$T/rc/copyout"/*/summary.txt ] && ok "rc: the run is copied out" || bad "rc: the run is not copied out"
+( set -- "$T/rc/copyout"/*/summary.txt; [ -f "$1" ] ) && ok "rc: the run is copied out" || bad "rc: the run is not copied out"
 _normal_pid=$(cat "$SHUTDOWN_STUB_LAST" 2> /dev/null)
 case $_normal_pid in ''|*[!0-9]*) bad "rc: the normal-return stub recorded no numeric dead-man pid" ;; esac
 if pid_is_shutdown "$_normal_pid" && grep -q '"row":"deadman","result":"info".*a stubbed shutdown is used' "$RUN/results.jsonl"; then ok "rc: a normal return leaves the confirmed exact-pid stub dead-man pending"; else bad "rc: the normal return did not leave the confirmed stub child pending"; fi
@@ -1054,12 +1059,12 @@ cp "$LAY/amp001/pci" "$LAY/amp001/pci2"; sed -i '' 's/device=0x2d04/device=0x999
 ( RC_LAYOUT=$LAY/amp001 FAKE_FLIP_AFTER=1 runrc "$RCS" PASS ); RUN=$(newest)
 grep -q '"row":"gpu-verify","result":"fail","detail":"expected [^"]*nvidia1 at bus pci13:1:0:0 vendor 0x10de device 0x2d04, found bus pci13:1:0:0 vendor 0x10de device 0x9999' "$RUN/results.jsonl" && ! grep -q '^run_owner_boot$' "$T/rc/log" && tail -1 "$RUN/summary.txt" | grep -q '^NO-GO$' && grep -q '"status": "fail"' "$RUN/gpu-verify.json" && ok "rc: a node that is not the chosen card fails gpu-verify naming expected and found, NO-GO, no probe" || { cat "$RUN/results.jsonl"; bad "rc: a changed identity is not caught"; }
 # no hard-coded unit: the kit and the probe name no /dev/nvidia0
-for f in "$KIT/nvidia_client_owner_testboot" "$KIT/make-be.sh" "$KIT/check-be.sh" "$KIT/bare-shutdown-check.sh" "$REPO/tests/ioctl/run_owner_boot.sh" "$REPO/tests/ioctl/uvm_owner_probe.c" "$KIT/gpu-detect.sh"; do
+for f in "$KIT/nvidia_client_owner_testboot" "$KIT/make-be.sh" "$KIT/check-be.sh" "$KIT/bare-shutdown-check.sh" "$REPO/tests/ioctl/run_owner_boot.sh" "$INL/uvm_owner_probe.c" "$KIT/gpu-detect.sh"; do
 	grep -v '^[[:space:]]*\(#\|/\?\*\)' "$f" | grep -q '/dev/nvidia0' && bad "$(basename "$f") names /dev/nvidia0" || ok "$(basename "$f") does not hard-code /dev/nvidia0"
 done
 # the probe finds its GPU node by itself (-d overrides): the selection logic on a fixture /dev
 PROBEDIR=$T/probe-sel; mkdir -p "$PROBEDIR/dev"
-sed -e 's|opendir("/dev")|opendir(getenv("FAKE_DEV"))|' -e 's|"/dev/%s", e->d_name|"%s/%s", getenv("FAKE_DEV"), e->d_name|' -e 's|^main(int argc, char \*\*argv)$|probe_main(int argc, char **argv)|' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$PROBEDIR/sel.c"
+sed -e 's|opendir("/dev")|opendir(getenv("FAKE_DEV"))|' -e 's|"/dev/%s", e->d_name|"%s/%s", getenv("FAKE_DEV"), e->d_name|' -e 's|^main(int argc, char \*\*argv)$|probe_main(int argc, char **argv)|' "$INL/uvm_owner_probe.c" > "$PROBEDIR/sel.c"
 cat >> "$PROBEDIR/sel.c" <<'EOF'
 
 int
@@ -1076,7 +1081,7 @@ selcc() {	# selcc <source> <out>: the probe copy is compiled outside the tree, s
 }
 # the copy of the probe builds: a source that includes a header of the tree is useless to a test that copies it
 # out of the tree, and the copy is what this harness runs
-cp "$REPO/tests/ioctl/uvm_owner_probe.c" "$PROBEDIR/copy.c"
+cp "$INL/uvm_owner_probe.c" "$PROBEDIR/copy.c"
 if selcc "$PROBEDIR/copy.c" "$PROBEDIR/copy"; then
 	ok "the probe copy builds (the headers of the tree are on the include path)"
 else
