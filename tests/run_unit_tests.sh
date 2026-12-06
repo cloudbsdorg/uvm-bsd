@@ -48,6 +48,23 @@ for src in "$REPO"/tests/unit/*_test.c; do
 		rc=1
 	fi
 done
+# the request table: number -> parameter size, status offset, node, shape and handler, against the table that preceded the
+# data-driven one (tests/data/ioctl_table.expected)
+if "$T/ioctl_table_test" > "$T/ioctl_table.out" 2>&1 && diff "$T/ioctl_table.out" "$REPO/tests/data/ioctl_table.expected" > "$T/ioctl_table.diff"; then
+	echo "ok   the request table maps every ioctl number to the expected size, node, shape and handler ($(grep -c . "$T/ioctl_table.out") rows)"
+else
+	head -5 "$T/ioctl_table.diff"
+	echo "FAIL the request table differs from tests/data/ioctl_table.expected"
+	rc=1
+fi
+# the control: a table whose expected file names another handler must be reported
+sed 's/ uvm_h_initialize$/ uvm_h_planted/' "$REPO/tests/data/ioctl_table.expected" > "$T/ioctl_table.planted"
+if diff "$T/ioctl_table.out" "$T/ioctl_table.planted" > /dev/null; then
+	echo "FAIL the request table check does not see a changed handler"
+	rc=1
+else
+	echo "ok   the request table check sees a changed handler"
+fi
 if cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -I "$REPO/sys" -o "$T/uvm_owner_race" "$REPO/tests/ioctl/uvm_owner_race.c" -lpthread; then
 	echo "ok   uvm_owner_race builds (run it with the modules loaded)"
 else

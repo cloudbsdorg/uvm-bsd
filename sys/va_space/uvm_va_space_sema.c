@@ -191,8 +191,9 @@ uvm_sema_pool_check_attrs(struct uvm_va_space *vas, const UVM_ALLOC_SEMAPHORE_PO
  * CPU through mmap of exactly this range.
  */
 NV_STATUS
-uvm_vas_alloc_semaphore_pool(struct uvm_va_space *vas, UVM_ALLOC_SEMAPHORE_POOL_PARAMS *p)
+uvm_vas_alloc_semaphore_pool(struct uvm_va_space *vas, void *params)
 {
+	UVM_ALLOC_SEMAPHORE_POOL_PARAMS *p = params;
 	struct uvm_range *r;
 	struct uvm_sema_mem *mem;
 	struct uvm_gpu_mask cached;

@@ -240,23 +240,23 @@ NV_STATUS uvm_range_create(struct uvm_va_space *vas, enum uvm_range_type type, u
 void	uvm_range_destroy(struct uvm_range *r);
 
 /* VA space operations behind the ioctls (uvm_va_space.c) */
-NV_STATUS uvm_vas_register_gpu(struct uvm_va_space *vas, UVM_REGISTER_GPU_PARAMS *p);
+NV_STATUS uvm_vas_register_gpu(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_unregister_gpu(struct uvm_va_space *vas, const NvProcessorUuid *uuid);
-NV_STATUS uvm_vas_register_gpu_va_space(struct uvm_va_space *vas, UVM_REGISTER_GPU_VASPACE_PARAMS *p);
+NV_STATUS uvm_vas_register_gpu_va_space(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_unregister_gpu_va_space(struct uvm_va_space *vas, const NvProcessorUuid *uuid);
-NV_STATUS uvm_vas_register_channel(struct uvm_va_space *vas, UVM_REGISTER_CHANNEL_PARAMS *p);
-NV_STATUS uvm_vas_unregister_channel(struct uvm_va_space *vas, UVM_UNREGISTER_CHANNEL_PARAMS *p);
+NV_STATUS uvm_vas_register_channel(struct uvm_va_space *vas, void *params);
+NV_STATUS uvm_vas_unregister_channel(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_create_external_range(struct uvm_va_space *vas, uint64_t base, uint64_t length);
-NV_STATUS uvm_vas_map_external_allocation(struct uvm_va_space *vas, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p);
-NV_STATUS uvm_vas_map_external_sparse(struct uvm_va_space *vas, UVM_MAP_EXTERNAL_SPARSE_PARAMS *p);
-NV_STATUS uvm_vas_unmap_external(struct uvm_va_space *vas, UVM_UNMAP_EXTERNAL_PARAMS *p);
+NV_STATUS uvm_vas_map_external_allocation(struct uvm_va_space *vas, void *params);
+NV_STATUS uvm_vas_map_external_sparse(struct uvm_va_space *vas, void *params);
+NV_STATUS uvm_vas_unmap_external(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_free(struct uvm_va_space *vas, uint64_t base, uint64_t length);
 NV_STATUS uvm_vas_validate(struct uvm_va_space *vas, uint64_t base, uint64_t length);
-NV_STATUS uvm_vas_map_dynamic_parallelism(struct uvm_va_space *vas, UVM_MAP_DYNAMIC_PARALLELISM_REGION_PARAMS *p);
+NV_STATUS uvm_vas_map_dynamic_parallelism(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_create_managed(struct uvm_va_space *vas, uint64_t start, uint64_t size,
     struct uvm_managed_obj **out);
 void	uvm_managed_obj_release(struct uvm_managed_obj *obj);
-NV_STATUS uvm_vas_alloc_semaphore_pool(struct uvm_va_space *vas, UVM_ALLOC_SEMAPHORE_POOL_PARAMS *p);
+NV_STATUS uvm_vas_alloc_semaphore_pool(struct uvm_va_space *vas, void *params);
 NV_STATUS uvm_vas_set_sys_wide_atomics(struct uvm_va_space *vas, const NvProcessorUuid *uuid, bool enable);
 NV_STATUS uvm_vas_pageable_on_gpu(struct uvm_va_space *vas, const NvProcessorUuid *uuid, NvBool *out);
 NV_STATUS uvm_vas_create_range_group(struct uvm_va_space *vas, uint64_t *id);

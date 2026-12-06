@@ -33,8 +33,9 @@ uvm_ext_range_for(struct uvm_va_space *vas, uint64_t base, uint64_t length)
 }
 
 NV_STATUS
-uvm_vas_map_external_allocation(struct uvm_va_space *vas, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
+uvm_vas_map_external_allocation(struct uvm_va_space *vas, void *params)
 {
+	UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p = params;
 	struct uvm_range *r;
 	NV_STATUS status = NV_OK;
 	uint64_t i;
@@ -76,8 +77,9 @@ out:
 }
 
 NV_STATUS
-uvm_vas_map_external_sparse(struct uvm_va_space *vas, UVM_MAP_EXTERNAL_SPARSE_PARAMS *p)
+uvm_vas_map_external_sparse(struct uvm_va_space *vas, void *params)
 {
+	UVM_MAP_EXTERNAL_SPARSE_PARAMS *p = params;
 	struct uvm_range *r;
 	struct uvm_gpu *gpu;
 	struct uvm_gpu_va_space *gvas;
@@ -125,8 +127,9 @@ out:
 }
 
 NV_STATUS
-uvm_vas_unmap_external(struct uvm_va_space *vas, UVM_UNMAP_EXTERNAL_PARAMS *p)
+uvm_vas_unmap_external(struct uvm_va_space *vas, void *params)
 {
+	UVM_UNMAP_EXTERNAL_PARAMS *p = params;
 	struct uvm_range *r;
 	struct uvm_gpu *gpu;
 	struct uvm_ext_gpu_state *s;

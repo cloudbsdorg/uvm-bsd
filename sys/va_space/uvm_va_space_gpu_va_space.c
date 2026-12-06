@@ -93,8 +93,9 @@ uvm_vas_map_sema_pools(struct uvm_va_space *vas, struct uvm_gpu_va_space *gvas)
 }
 
 NV_STATUS
-uvm_vas_register_gpu_va_space(struct uvm_va_space *vas, UVM_REGISTER_GPU_VASPACE_PARAMS *p)
+uvm_vas_register_gpu_va_space(struct uvm_va_space *vas, void *params)
 {
+	UVM_REGISTER_GPU_VASPACE_PARAMS *p = params;
 	struct uvm_gpu *gpu;
 	struct uvm_gpu_va_space *gvas;
 	NV_STATUS status;

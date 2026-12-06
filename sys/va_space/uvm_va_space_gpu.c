@@ -8,8 +8,9 @@
 #include "va_space/uvm_va_space_priv.h"
 
 NV_STATUS
-uvm_vas_register_gpu(struct uvm_va_space *vas, UVM_REGISTER_GPU_PARAMS *p)
+uvm_vas_register_gpu(struct uvm_va_space *vas, void *params)
 {
+	UVM_REGISTER_GPU_PARAMS *p = params;
 	struct uvm_gpu *gpu;
 	struct uvm_core_device *dev;
 	UvmGpuClientInfo client = { p->hClient, p->hSmcPartRef };

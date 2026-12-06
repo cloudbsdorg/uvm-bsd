@@ -28,6 +28,7 @@ struct fake_rights { unsigned m; };
 #define	CAP_READ	1u
 #define	CAP_IOCTL	2u
 #define	uvm_log_slow(...)	((void)0)
+typedef NV_STATUS uvm_vas_params_op_t(struct uvm_va_space *vas, void *params);
 #define	UVM_NOT_YET(what, phase)	((void)0)
 
 static int fget_calls, fget_error, last_fd, open_refs, hold_calls, release_calls, vas_calls, order_violation;
@@ -89,10 +90,10 @@ vas_op(void)
 		order_violation++;	/* ... or after the release */
 	return (VAS_SENTINEL);
 }
-static NV_STATUS uvm_vas_register_gpu(struct uvm_va_space *v, UVM_REGISTER_GPU_PARAMS *p) { (void)v; (void)p; return (vas_op()); }
-static NV_STATUS uvm_vas_register_gpu_va_space(struct uvm_va_space *v, UVM_REGISTER_GPU_VASPACE_PARAMS *p) { (void)v; (void)p; return (vas_op()); }
-static NV_STATUS uvm_vas_register_channel(struct uvm_va_space *v, UVM_REGISTER_CHANNEL_PARAMS *p) { (void)v; (void)p; return (vas_op()); }
-static NV_STATUS uvm_vas_map_external_allocation(struct uvm_va_space *v, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p) { (void)v; (void)p; return (vas_op()); }
+static NV_STATUS uvm_vas_register_gpu(struct uvm_va_space *v, void *p) { (void)v; (void)p; return (vas_op()); }
+static NV_STATUS uvm_vas_register_gpu_va_space(struct uvm_va_space *v, void *p) { (void)v; (void)p; return (vas_op()); }
+static NV_STATUS uvm_vas_register_channel(struct uvm_va_space *v, void *p) { (void)v; (void)p; return (vas_op()); }
+static NV_STATUS uvm_vas_map_external_allocation(struct uvm_va_space *v, void *p) { (void)v; (void)p; return (vas_op()); }
 
 #include "uvm_glue.inc"
 

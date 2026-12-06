@@ -69,12 +69,15 @@ check_tree() {
 		awk -v fn="$fn" -v e="$e" '
 		/^[a-z_0-9]+\(/ { cur = $0; sub(/\(.*/, "", cur) }
 		{ line[NR] = $0 }
+		cur == fn && /return \(uvm_client_run\(td, / && index($0, e ",") && !via { via = NR }
 		cur == fn && /status = uvm_client_hold\(td, / && index($0, e ",") && !chk { chk = NR }
 		cur == fn && /uvm_vas_[a-z_]+\(vas, params\)/ && !use { use = NR }
 		cur == fn && /UVM_NOT_YET/ && !use { use = NR }
 		cur == fn && /uvm_client_release\(td, &hold\)/ && !rel { rel = NR }
 		END {
-			if (!chk) print fn ": no status = uvm_client_hold(td, " e ", ...) call"
+			# a handler that goes through uvm_client_run hands the hold, the refusal and the release to it (pinned below)
+			if (via) { if (line[via] !~ /uvm_vas_[a-z_]+\)\);$/) print fn ": uvm_client_run is not given a VA space operation"; exit }
+			if (!chk) print fn ": no status = uvm_client_hold(td, " e ", ...) call or uvm_client_run(td, " e ", ...)"
 			else if (line[chk + 1] !~ /if \(status != NV_OK\)/ || line[chk + 2] !~ /return \(status\);/)
 				print fn ": the refusal of uvm_client_hold is not returned (expected if (status != NV_OK) return (status); right after it)"
 			else if (use && use < chk) print fn ": the check comes after the call that reaches RM"
@@ -84,6 +87,20 @@ check_tree() {
 		}' "$T/ioc.stripped"
 		pin_dead "$(pin_fn "$ioc" "$fn")" || echo "$fn: a disabled-code form (if (0, 0 &&, || 1) in the handler"
 	done < "$T/from_list"
+	# (2b) uvm_client_run: the hold, its refusal returned at once, then the operation, then the release
+	pin_fn "$ioc" uvm_client_run | awk '
+	/status = uvm_client_hold\(td, req, / && !chk { chk = NR }
+	{ line[NR] = $0 }
+	/status = op\(vas, params\);/ && !use { use = NR }
+	/uvm_client_release\(td, &hold\);/ && !rel { rel = NR }
+	END {
+		if (!chk) print "uvm_client_run: no status = uvm_client_hold(td, req, ...) call"
+		else if (line[chk + 1] !~ /if \(status != NV_OK\)/ || line[chk + 2] !~ /return \(status\);/)
+			print "uvm_client_run: the refusal of uvm_client_hold is not returned right after it"
+		else if (!use || use < chk) print "uvm_client_run: the operation is missing or comes before the check"
+		else if (!rel || rel < use) print "uvm_client_run: the release is missing or comes before the work it guards"
+	}'
+	pin_dead "$(pin_fn "$ioc" uvm_client_run)" || echo "uvm_client_run: a disabled-code form"
 	pin_strip "$sysd/uvm_main.c" | grep -qF 'MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);' || echo "uvm_main.c: no live MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2) (a comment does not count)"
 	pin_dead "$(pin_fn "$ioc" uvm_client_hold)" || echo "uvm_client_hold: a disabled-code form"
 	pin_dead "$(pin_fn "$ioc" uvm_client_release)" || echo "uvm_client_release: a disabled-code form"
@@ -102,7 +119,7 @@ pin_flat_or_die "$REPO/sys" "$FLAT"
 out=$(check_tree "$FLAT")
 if [ -z "$out" ]; then echo "ok   call sites of the client ownership check"; else echo "FAIL call sites:"; echo "$out"; rc=1; fi
 
-IOCTL_FILES="uvm_ioctl.c"
+IOCTL_FILES="uvm_ioctl.c uvm_ioctl_init.c uvm_ioctl_client.c uvm_ioctl_gpu.c uvm_ioctl_mem.c uvm_ioctl_priv.h"
 plant() {	# plant <name> <files> <sed>: the expression is applied to each file and must change one
 	mkdir -p "$T/p-$1"
 	pin_flat_or_die "$REPO/sys" "$T/p-$1/"
@@ -120,19 +137,20 @@ plant no-check-channel "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd
 plant no-check-map "$IOCTL_FILES" 's/UVM_OWNER_MAP_EXTERNAL_ALLOCATION, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
 plant no-check-p2p "$IOCTL_FILES" 's/UVM_OWNER_ALLOC_DEVICE_P2P, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
 
-plant commented-hold "$IOCTL_FILES" 's|^	status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL.*|	status = NV_OK; /* status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd, p->hClient, 0, \&hold); */|'
+plant commented-hold "$IOCTL_FILES" 's|^	status = uvm_client_hold(td, req, .*|	status = NV_OK; /* status = uvm_client_hold(td, req, rmCtrlFd, hClient, hSmcPartRef, \&hold); */|'
 plant disabled-hold "$IOCTL_FILES" 's|^	if (status != NV_OK)$|	if (0 \&\& status != NV_OK)|'
 plant module-depend-commented uvm_main.c 's|^MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);|/* MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2); */|'
-plant ignore-status "$IOCTL_FILES" '/status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL/{n;N;d;}'
+plant ignore-status "$IOCTL_FILES" '/status = uvm_client_hold(td, req,/{n;N;d;}'
+plant ignore-status-p2p "$IOCTL_FILES" '/status = uvm_client_hold(td, UVM_OWNER_ALLOC_DEVICE_P2P/{n;N;d;}'
 plant no-release-first-handler "$IOCTL_FILES" '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
 # the hold moved after the work in one handler: swap the two statements
 mkdir -p "$T/p-moved-after"
 pin_flat_or_die "$REPO/sys" "$T/p-moved-after/"
-if python3 -I - "$T/p-moved-after/uvm_ioctl.c" <<'PY'
+if python3 -I - "$T/p-moved-after/uvm_ioctl_client.c" <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p).read()
-m = re.search(r"(\tstatus = uvm_client_hold\(td, UVM_OWNER_REGISTER_CHANNEL[^\n]*\n\tif \(status != NV_OK\)\n\t\treturn \(status\);\n)(\tstatus = uvm_vas_register_channel\(vas, params\);\n)", s)
+m = re.search(r"(\tstatus = uvm_client_hold\(td, req,[^\n]*\n\tif \(status != NV_OK\)\n\t\treturn \(status\);\n)(\tstatus = op\(vas, params\);\n)", s)
 if m is None:
     sys.exit(3)
 s = s[:m.start()] + m.group(2) + m.group(1) + s[m.end():]

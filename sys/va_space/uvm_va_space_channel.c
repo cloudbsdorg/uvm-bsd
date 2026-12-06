@@ -319,8 +319,9 @@ uvm_register_channel_undo(struct uvm_va_space *vas, struct uvm_user_channel *ch,
  * (read lock), attribute the instance pointer, bind in RM.
  */
 NV_STATUS
-uvm_vas_register_channel(struct uvm_va_space *vas, UVM_REGISTER_CHANNEL_PARAMS *p)
+uvm_vas_register_channel(struct uvm_va_space *vas, void *params)
 {
+	UVM_REGISTER_CHANNEL_PARAMS *p = params;
 	struct uvm_gpu *gpu = NULL;
 	struct uvm_user_channel *ch;
 	const UvmGpuChannelResourceInfo *sorted[UVM_GPU_CHANNEL_MAX_RESOURCES];
@@ -377,8 +378,9 @@ uvm_vas_register_channel(struct uvm_va_space *vas, UVM_REGISTER_CHANNEL_PARAMS *
 }
 
 NV_STATUS
-uvm_vas_unregister_channel(struct uvm_va_space *vas, UVM_UNREGISTER_CHANNEL_PARAMS *p)
+uvm_vas_unregister_channel(struct uvm_va_space *vas, void *params)
 {
+	UVM_UNREGISTER_CHANNEL_PARAMS *p = params;
 	struct uvm_user_channel *ch = NULL, *c;
 	struct uvm_gpu *gpu = NULL;
 	int i;

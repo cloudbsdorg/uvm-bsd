@@ -117,7 +117,7 @@ pin_mutate "split: another caller not interruptible" pin_split uvm_va_space_ext_
 pin_mutate "logs: limiter replaced by if (1)" pin_logs uvm_base.h 's|if (uvm_ratelimit_ok(&__slowtv, &__slowint, &__slownow))|if (1)|'
 pin_mutate "logs: zero interval" pin_logs uvm_base.h 's|{ UVM_LOG_SLOW_SECS, 0 }|{ 0, 0 }|'
 pin_mutate "logs: UUID message unlimited" pin_logs uvm_gpu.c 's,uvm_log_slow("GPU lookup,uvm_log("GPU lookup,'
-pin_mutate "logs: not-yet message unlimited" pin_logs uvm_ioctl.c 's,uvm_log_slow("%s is not available,uvm_log("%s is not available,'
+pin_mutate "logs: not-yet message unlimited" pin_logs uvm_ioctl_priv.h 's,uvm_log_slow("%s is not available,uvm_log("%s is not available,'
 pin_mutate "logs: rmStatus unlimited" pin_logs uvm_ioctl.c 's,uvm_log_slow("%s: rmStatus,uvm_log("%s: rmStatus,'
 
 [ $rc -eq 0 ] && echo "ok   giant_yield_log_test"

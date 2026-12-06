@@ -9,8 +9,9 @@
 #include "va_space/uvm_va_space_priv.h"
 
 NV_STATUS
-uvm_vas_map_dynamic_parallelism(struct uvm_va_space *vas, UVM_MAP_DYNAMIC_PARALLELISM_REGION_PARAMS *p)
+uvm_vas_map_dynamic_parallelism(struct uvm_va_space *vas, void *params)
 {
+	UVM_MAP_DYNAMIC_PARALLELISM_REGION_PARAMS *p = params;
 	struct uvm_range *r;
 	struct uvm_gpu *gpu;
 	struct uvm_gpu_va_space *gvas;

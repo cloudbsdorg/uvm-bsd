@@ -98,7 +98,13 @@ Locking, memory and logging (Track #2295):
 | `sys/va_space/uvm_va_space_sked.c` | dynamic-parallelism ranges |
 | `sys/va_space/uvm_va_space_priv.h` | what the VA space files share |
 | `sys/va_space/uvm_va_types.h` | VA spaces, ranges, external mappings, semaphore pools and user channels |
-| `sys/nvidia/ioctl/uvm_ioctl.c` | dispatcher, fd state machine, one handler per request |
+| `sys/nvidia/ioctl/uvm_ioctl.c` | dispatcher, fd state machine, the request table and the generic adapters of its shapes |
+| `sys/nvidia/ioctl/uvm_ioctl_table.h` | the types of the request table: row, node, VA space need, handler shape |
+| `sys/nvidia/ioctl/uvm_ioctl_priv.h` | the handlers declared from the table, and the not-yet log line |
+| `sys/nvidia/ioctl/uvm_ioctl_init.c` | handlers: UVM_INITIALIZE and UVM_MM_INITIALIZE |
+| `sys/nvidia/ioctl/uvm_ioctl_gpu.c` | handlers: GPU, GPU VA space and channel registration, the pageable queries |
+| `sys/nvidia/ioctl/uvm_ioctl_client.c` | the client ownership hold and release |
+| `sys/nvidia/ioctl/uvm_ioctl_mem.c` | handlers: external mapping, policy, migration, range groups, atomics, peer access, device P2P, tools |
 | `sys/nvidia/ioctl/nvidia_uvm_ioctl.h` | the user ABI in one include (the four headers below), usable from userland |
 | `sys/nvidia/ioctl/nvidia_uvm_types.h` | primitive types, enumerations, flags and the processor UUID of the user ABI |
 | `sys/nvidia/ioctl/nvidia_uvm_requests.h` | request numbers and the native FreeBSD request word |
@@ -150,7 +156,7 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/platform/uvm_platform_arch.h` | picks the CPU-architecture hooks of the channel code: the architecture's own header, else the generic one |
 | `sys/nvidia/platform/aarch64/uvm_arch_aarch64.h` | the arm64 hooks (the doorbell barrier) |
 | `sys/nvidia/platform/generic/uvm_arch_generic.h` | the hooks for every other CPU architecture (amd64 included) |
-| `tests/unit/` | userland unit tests of the pure parts, each written red first; `hal_fixture_test.c` registers an invented generation |
+| `tests/unit/` | userland unit tests of the pure parts, each written red first; `ioctl_table_test.c` dumps the request table (`sys/nvidia/ioctl/uvm_ioctl_rows.def`) against `tests/data/ioctl_table.expected`; `hal_fixture_test.c` registers an invented generation |
 | `tests/ioctl/uvm_ioctl_test.c` | the ioctl harness of the test plan (section 1), native and Linux builds |
 | `tests/ioctl/uvm_ioctl_test_base.h` | the includes, the CHECK macro, the ioctl helpers and the node and fd state tests of the ioctl harness (static, included by it) |
 | `tests/ioctl/uvm_owner_probe.c` | the ownership probe: the two users, the request, the rows and the attack (the parts are the two headers below) |

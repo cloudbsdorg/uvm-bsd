@@ -184,3 +184,18 @@ Resume: step (D) (the three ioctl tests), then the audit.
   its inlined text (pin_inline).  Audit (domain-layout skill, 1 to 7) run over the tree: only uvm_ioctl.c is over
   budget (see (B)); no hits for 2, 3a, 3b (the literals found are named ABI and hardware constants), 4 ok, 5 one CHIPS word.
 Done: second pass, except uvm_ioctl.c.
+
+## 2026-12-06 uvm_ioctl.c: data-driven request table (owner decision: no exemption markers)
+- The request table is uvm_ioctl_rows.def, one row per request (number, parameter structure, node, VA space need, handler
+  shape, handler) read three ways: the module's table, the declarations of the handlers, and the static checks of the
+  generic adapters (uvm_ioctl.c); and tests/unit/ioctl_table_test.c, whose dump (number, size, rmStatus offset, VA
+  space, node, shape, handler) equals tests/data/ioctl_table.expected, written from the previous table with the
+  eleven adapters mapped to the operations they called.  Four shapes: FN (a full handler), PARAMS, RANGE (base and
+  length) and UUID (leading processor UUID); one generic adapter (uvm_request_run) instead of eleven functions.  The
+  old clone-detector exemption of the file is gone.  The VA space operations of the PARAMS shape take the whole
+  structure as void *.  Handlers are split by concern: uvm_ioctl_init.c, _client.c (the hold), _gpu.c, _mem.c; the near-identical hold-and-call handlers are kept apart by distinct functions (the clone detector finds a run of two).
+- nm against the previous commit: removed uvm_h_alloc_semaphore_pool, uvm_h_create_external_range, uvm_h_free,
+  uvm_h_managed_interval, uvm_h_map_dynamic_parallelism, uvm_h_map_external_sparse, uvm_h_unmap_external,
+  uvm_h_unregister_channel, uvm_h_unregister_gpu, uvm_h_unregister_gpu_vaspace, uvm_h_validate_va_range (adapters);
+  added uvm_request_run.
+Done: nothing left over budget.
