@@ -13,7 +13,7 @@ describer's question-and-answer loop (`uvm-qa/QUESTIONS.md`, Q-006 onward).
 | Layer | Directory | Knows about | May include |
 |---|---|---|---|
 | core | `sys/core/` | processes and their address spaces, VA ranges and their types, residency and migration policy, the fault-service queue on the FreeBSD VM system, device-memory accounting, work trackers as opaque handles | FreeBSD headers and `sys/core/*.h` only; never a vendor header |
-| backend | `sys/nvidia/` | the `/dev/nvidia-uvm` ioctl ABI libcuda expects, the RM kernel interface of `nvidia.ko`, the Blackwell (and later) HAL: method encoders, page-table formats, fault-buffer formats, channels and pushbuffers | the core's headers and its own vendor headers |
+| backend | `sys/nvidia/` | the `/dev/nvidia-uvm` ioctl ABI libcuda expects, the RM kernel interface of `nvidia.ko`, the HAL of the generations under `sys/nvidia/chips/`: method encoders, page-table formats, fault-buffer formats, channels and pushbuffers | the core's headers and its own vendor headers |
 
 The core never names a GPU vendor.  A "device" is a core object with an id
 (processor ids 1..256; 0 is the CPU), a set of capabilities the backend
@@ -69,8 +69,15 @@ is recorded in the report of each phase and revisited when one exists.
 
 ## The move
 
-The present phase-1 code lives flat in `sys/`.  The split is done as
-opencode rounds, each a reviewed commit:
+The backend lives in `sys/nvidia/`, by domain: `ioctl/` (the dispatcher, the
+user ABI and status headers, client ownership), `gpu/` (the GPU object, the RM
+glue and interface header, the backend hookup), `channel/`, `faults/`,
+`page_tree/` (page trees and PTE encoders) and `hal/` (method encoders and the
+generation registry), with the per-generation data in `chips/<generation>/` and the
+platform data in `platform/` (`gb10/` for the GB10 SoC, `aarch64/` and `generic/` for the
+CPU-architecture hooks).  Module
+glue (`uvm_main.c`, `uvm_mmap.c`, `uvm.h`) stays in `sys/`, the VA space in
+`sys/va_space/`.  The split was done as opencode rounds, each a reviewed commit:
 
 1. the ops table header and this document (no behaviour change);
 2. the core: range tree, VA space bookkeeping, range groups, the fault
@@ -82,6 +89,6 @@ opencode rounds, each a reviewed commit:
    trees, channels, fault decoding; the module links both.
    The device registry and the backend registration are done
    (`sys/core/uvm_core_device.[ch]`, `sys/core/uvm_core_os.h`,
-   `sys/uvm_backend_nvidia.c`): a GPU registered with a VA space is also a
+   `sys/nvidia/gpu/uvm_backend_nvidia.c`): a GPU registered with a VA space is also a
    core device, probed by its UUID; the RM client handles of a registration
    stay a backend-side argument because they are RM-specific.

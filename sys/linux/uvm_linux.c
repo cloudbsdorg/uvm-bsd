@@ -51,7 +51,7 @@
 #include <machine/../linux/linux_proto.h>
 #include <compat/linux/linux_ioctl.h>
 
-#include "nvidia_uvm_ioctl.h"
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"
 #include "uvm_compat.h"
 
 /* the one definition of the request range the Linuxulator hands us and the handler accepts (01 section 2.1) */

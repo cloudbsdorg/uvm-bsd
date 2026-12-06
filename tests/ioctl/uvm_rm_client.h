@@ -15,7 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "nvidia_uvm_ioctl.h"	/* NvU32 */
+#include "nvidia/ioctl/nvidia_uvm_ioctl.h"	/* NvU32 */
 
 /* the ioctl of nvidia.ko that allocates an RM client (the NVOS21_PARAMETERS of nvos.h, MIT) */
 #define	UVM_RM_IOCTL_MAGIC	'F'

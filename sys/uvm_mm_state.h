@@ -14,7 +14,7 @@
 #include <stdbool.h>
 #endif
 
-#include "nvidia_uvm_status.h"
+#include "nvidia/ioctl/nvidia_uvm_status.h"
 
 /* 03 section 2.1: bound to the creating process; a users reference held by an MM fd; shut down */
 enum uvm_mm_state { UVM_MM_UNINITIALIZED = 0, UVM_MM_ALIVE, UVM_MM_RELEASED };

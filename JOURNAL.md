@@ -97,3 +97,105 @@
   inside the directory it scans, so sys/.gitignore repeats the patterns.
 - sh tests/run_unit_tests.sh passes (exit 0). Module builds with -Werror against /usr/src/sys (aarch64,
   FreeBSD 16.0-CURRENT). No kldload, no reboot.
+
+## 2026-12-06 (uvm-domain-layout: split big files, sys/nvidia/ backend, HAL generation registry)
+Work order (the F6 brief of the domain-layout audit); every step is behaviour preserving and its own commit.
+- Rules in force. domain-layout: framework / domain / platform in that order; the framework holds no vendor, product
+  or erratum name; platform data sits in its own directory, one file per domain, one registration point (a linker
+  set) and one build line outside it; one concern per file, a file that needs a second section comment is two
+  files (budget 500 lines per .c, 400 per .h); every move keeps the case names, user-visible strings and
+  `nm --defined-only` symbols, differences listed old -> new.  named-values: an enum for codes, states and
+  modes, a named constant for widths, masks, shifts, limits and sizes, tables with designated initializers, no
+  erratum or ticket numbers as identifiers.
+- Steps. (1) split sys/uvm_va_space.c into sys/va_space/ and sys/uvm_channel.c into sys/uvm_channel*.c.
+  (2) move the NVIDIA backend files under sys/nvidia/ (channel, faults, page_tree, ioctl, gpu, hal).
+  (3) split uvm_hal_methods.h into hal/*.h; the generation table becomes sys/nvidia/chips/<generation>/generation.c
+  registered through a linker set.  (4) named field masks in uvm_pte.h.  (5) a made-up fixture generation
+  registered from the tests only, in its own commit.  (6) every header on the README map; the frame buffer
+  rules and the arm64 doorbell barrier get platform homes.
+- Checks after each step (the gate of this work): build with base LLD (`make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld`
+  in sys/, `readelf -p .comment sys/nvidia-uvm.ko` must say "Linker: LLD"); `nm --defined-only` names equal the
+  baseline except listed ones; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh` all ok (709 at baseline);
+  `sh tests/amd64_cross_check.sh /usr/src/sys` all ok.  The module is never loaded.
+- Local tooling kept outside the repository (not part of the commit): the baseline (nm names, unit output, HAL table
+  dump) and the script that cuts a file along line ranges live under ~/work/gb10/tmp/uvm-layout/.
+- The audit behind the brief: the F6 section of the domain-layout audit of the NVIDIA work (2026-12-06), held by the
+  orchestrator and not part of this repository.
+- Done: step 1 (split, commit 453d1ca).  Step 2 (move under sys/nvidia/, includes qualified as
+  "nvidia/<dir>/<file>", pin_flat hardened with pin_flat_or_die, the debug counter kept static behind
+  uvm_debug_push_done): built and tested.  nm against the baseline: 14 new local symbols (formerly inlined statics),
+  1 new function uvm_debug_push_done, no symbol removed; the variable uvm_debug_pushes_logged keeps its name.
+- Step 3 (HAL): uvm_hal_methods.h is now an umbrella over sys/nvidia/hal/uvm_hal_{regs,host,ce,entries,generation}.h;
+  the generation table is five registrations, sys/nvidia/chips/<generation>/<generation>_generation.c (the file name
+  carries the generation because the module build keeps every object in one directory; uvm_<generation>.h names its ids), found through the linker set
+  uvm_hal_generations; mmu version, VA limits, cancel width and every class and engine id are named.  A dump of the
+  table (name, arch, classes, MMU, VA sizes, cancel width, flags, engine id ranges), sorted by arch, equals the baseline.
+- Step 4 (PTE fields): sys/nvidia/page_tree/uvm_pte_fields.h names every field position, mask, shift and table
+  dimension of the two page table formats; uvm_pte.h builds entries from them and has no bare mask or shift left;
+  uvm_page_tree.c compares the MMU version with UVM_MMU_VERSION_2 and _3.  Entry values are unchanged
+  (pte_encode_test checks the bit patterns).
+- Step 5 (fixture generation): tests/unit/hal_fixture_test.c registers an invented generation (architecture id 0x7FF0,
+  invented classes and engine ids) through UVM_HAL_GENERATION_REGISTER from the test alone, and checks lookup, class
+  judgement, the engine id map and that the real rows are untouched; it names no real generation (it takes any other registered
+  row) and fails when the registration is missing, so it can fail.  The commit touches no sys/nvidia/chips directory.
+- Step 6 (map and platform homes): the README layout table has one row per source and header of sys/ (the core and
+  the chip directories are rows of their own) and run_unit_tests.sh checks it against the tree in both directions;
+  the GB10 frame buffer fact (all-zero description from RM, chip GB20B) is sys/nvidia/platform/gb10/uvm_gb10_fb.h
+  and uvm_fb_state.h names no platform; the arm64 doorbell barrier is sys/nvidia/platform/aarch64/uvm_arch_aarch64.h
+  (every other architecture uses uvm_arch_generic.h, a full barrier as before), picked by sys/nvidia/platform/uvm_platform_arch.h (file names stay unique across the tree); run_unit_tests.sh checks that no file
+  outside sys/nvidia/platform names a platform or a CPU architecture.  nm is unchanged (the barrier is still inline).
+Done: all six steps.  Left for the owner: push the branch and merge after review; the open review items are in the
+commit messages (Review-open lines).
+Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for "Linker: LLD" in
+`readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
+`sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then
+`PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout-N review-and-record` and afterwards
+`review-and-record --wait uvm-layout-N` (the same tag), two rounds at most per commit.
+
+## 2026-12-06 second pass (review A of 661e890: HOLD, audit not clean)
+Order: (A) split the over-budget headers uvm.h, nvidia_uvm_ioctl.h, nvidia_uvm_rm.h into parts with the old names kept as
+umbrellas; (B) split uvm_ioctl.c, uvm_page_tree.c, uvm_gpu.c; (C) no chip names in framework code (the "driven" gate
+becomes a capability of the chip registration; comments); (D) split the three over-budget tests; then the domain-layout
+audit checks 1 to 3 and 6 over the tree.  Same checks as before after each step (see above).
+- (A) done: macro set of the umbrella (cc -E -dM, 978 macros) and the sizeof/alignment dump of 74 types equal before
+  and after; nm unchanged.
+Resume: step (B).
+- (B) done for uvm_page_tree.c (712 -> uvm_page_tree.c, _table.c, _vec.c, _priv.h) and uvm_gpu.c (545 -> uvm_gpu.c,
+  _support.c, _intr.c, _priv.h).  uvm_ioctl.c (837) is NOT split: its adapters and request table sit inside a
+  clone-detector exemption (CPD-OFF .. CPD-ON, an existing marker), and a split needs one more marker per file, which
+  this work may not add; split in three, the clone detector reported 25 findings (the repeated handler prototypes
+  and table lines).  It needs an owner decision (a data-driven table, or an accepted exemption per file).
+  The source pins read a split file as one text (cat of its parts) or name the file that holds the line.
+  Linkage: eight static functions now cross files and have a header declaration (uvm_pt_alloc, uvm_pt_child,
+  uvm_pt_free_memory, uvm_pt_put, uvm_pt_write, uvm_pt_yield, uvm_pma_evict_pages, uvm_pma_evict_range).  The module
+  still exports one symbol (uvm_cdev_is_ours; every other symbol is made local by the export list), so none of them
+  is visible outside the module.  nm names against the previous commit: three new local names (uvm_pt_child,
+  uvm_pt_free_memory, uvm_pt_yield; the others were already symbols).
+Resume: step (C).
+- (C) done: no GPU generation, platform or CPU architecture name in framework code or comments (the check covers
+  Hopper, Blackwell, Ampere, Volta, Pascal, Turing, the five chip names and the CPU architecture macros outside
+  sys/nvidia/chips and sys/nvidia/platform); the gate "only GB20x is driven" is the existing capability of the chip
+  registration (`.supported` in the generation description), the refusal log no longer names a chip; the file headers
+  of uvm_gpu.c and uvm_page_tree.c, dropped by the previous split, are restored in their priv headers.
+Resume: step (D) (the three ioctl tests), then the audit.
+- (D) done: the three over-budget ioctl test programs keep their long functions in static part headers
+  (uvm_ioctl_test_base.h, uvm_owner_probe_req.h and _rows.h, uvm_owner_race_threads.h and _procs.h; each program is
+  still one translation unit, so every build line is unchanged); the tests that read, mutate or copy a program work on
+  its inlined text (pin_inline).  Audit (domain-layout skill, 1 to 7) run over the tree: only uvm_ioctl.c is over
+  budget (see (B)); no hits for 2, 3a, 3b (the literals found are named ABI and hardware constants), 4 ok, 5 one CHIPS word.
+Done: second pass, except uvm_ioctl.c.
+
+## 2026-12-06 uvm_ioctl.c: data-driven request table (owner decision: no exemption markers)
+- The request table is uvm_ioctl_rows.def, one row per request (number, parameter structure, node, VA space need, handler
+  shape, handler) read three ways: the module's table, the declarations of the handlers, and the static checks of the
+  generic adapters (uvm_ioctl.c); and tests/unit/ioctl_table_test.c, whose dump (number, size, rmStatus offset, VA
+  space, node, shape, handler) equals tests/data/ioctl_table.expected, written from the previous table with the
+  eleven adapters mapped to the operations they called.  Four shapes: FN (a full handler), PARAMS, RANGE (base and
+  length) and UUID (leading processor UUID); one generic adapter (uvm_request_run) instead of eleven functions.  The
+  old clone-detector exemption of the file is gone.  The VA space operations of the PARAMS shape take the whole
+  structure as void *.  Handlers are split by concern: uvm_ioctl_init.c, _client.c (the hold), _gpu.c, _mem.c; the near-identical hold-and-call handlers are kept apart by distinct functions (the clone detector finds a run of two).
+- nm against the previous commit: removed uvm_h_alloc_semaphore_pool, uvm_h_create_external_range, uvm_h_free,
+  uvm_h_managed_interval, uvm_h_map_dynamic_parallelism, uvm_h_map_external_sparse, uvm_h_unmap_external,
+  uvm_h_unregister_channel, uvm_h_unregister_gpu, uvm_h_unregister_gpu_vaspace, uvm_h_validate_va_range (adapters);
+  added uvm_request_run.
+Done: nothing left over budget.

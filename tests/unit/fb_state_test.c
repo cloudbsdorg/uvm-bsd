@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * fb_state_test.c - the rules for a GPU without video memory
- * (sys/uvm_fb_state.h): the state of the frame buffer information, what a
+ * (sys/nvidia/gpu/uvm_fb_state.h): the state of the frame buffer information, what a
  * missing PMA object means on each state, and where the GPFIFO ring and
  * the PUT word go.
  *
  * The descriptions used are the ones RM gives: all zero for a zero-FB GPU
- * (GB10), a heap and an allocatable range for a discrete GPU, and the same
+ * (the GB10, answered by uvm_gb10_fb_info), a heap and an allocatable range for a discrete GPU, and the same
  * heap with bZeroFb set for a GPU whose frame buffer RM calls broken.
  *
  * The cases are tables.  Every row is one of the checks that main() used to
@@ -16,14 +16,15 @@
  * failed; a row reports the line it is written on.
  *
  * The last two sections drive the same helpers through fakes, the way
- * sys/uvm_gpu.c and sys/uvm_channel.c do, so that the transitions the
+ * sys/nvidia/gpu/uvm_gpu.c and sys/nvidia/channel/uvm_channel.c do, so that the transitions the
  * kernel code makes are checked here row by row.
  */
 
 #include <stdio.h>
 #include <string.h>
 
-#include "uvm_fb_state.h"
+#include "nvidia/gpu/uvm_fb_state.h"
+#include "nvidia/platform/gb10/uvm_gb10_fb.h"
 
 static int fails;
 
@@ -65,7 +66,7 @@ fake_rm_init(struct fake_rm *rm, NV_STATUS fb_status, NV_STATUS pma_status)
 }
 
 /*
- * fake_register - the registration of sys/uvm_gpu.c with the RM replaced by
+ * fake_register - the registration of sys/nvidia/gpu/uvm_gpu.c with the RM replaced by
  * the fake: the same helpers, the same branches.
  */
 static void
@@ -92,7 +93,7 @@ fake_register(struct fake_rm *rm, const UvmGpuFbInfo *fb)
 }
 
 /*
- * fake_channel_alloc - the channel allocation of sys/uvm_channel.c with the
+ * fake_channel_alloc - the channel allocation of sys/nvidia/channel/uvm_channel.c with the
  * RM replaced by the fake: the placement, then the buffer locations that
  * the channel allocation asks for.
  */
@@ -154,6 +155,8 @@ fb_desc_info(enum fb_desc desc, UvmGpuFbInfo *fb)
 		fb->staticBar1Size = 1;
 		break;
 	case DESC_ZERO:
+		uvm_gb10_fb_info(fb);	/* the GB10 gives the all-zero description */
+		break;
 	case DESC_EMPTY_BROKEN:
 		break;
 	}

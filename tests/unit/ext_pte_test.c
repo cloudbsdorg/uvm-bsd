@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * ext_pte_test.c - the PTE buffer RM fills for an external allocation
- * (sys/uvm_ext_pte.h).  RM reports the size of one entry it wrote
+ * (sys/nvidia/page_tree/uvm_ext_pte.h).  RM reports the size of one entry it wrote
  * (UvmGpuExternalMappingInfo.pteSize, 02 section 3.8): 8 bytes for a PTE
  * at the PTE levels, 16 bytes for a 2M page, whose PTE lives in the dual
  * level of the page tree (05 section 1).  Live finding (CTX999-REPORT):
@@ -16,7 +16,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "uvm_ext_pte.h"
+#include "nvidia/page_tree/uvm_ext_pte.h"
 
 static int fails;
 

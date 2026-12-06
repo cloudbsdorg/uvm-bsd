@@ -75,22 +75,23 @@ pin_dma() {
 	pin_dead "$_h" || return 1
 	pin_has "$_h" '^#define[[:space:]]+UVM_GPU_DMA_MAXSIZE[[:space:]]+PAGE_SIZE$' || return 1
 	pin_has "$_h" 'return \(bytes != 0 && bytes <= UVM_GPU_DMA_MAXSIZE\);' || return 1
-	_b=$(pin_fn "$1/uvm_gpu.c" uvm_gpu_sysmem_alloc)
+	_b=$(pin_fn "$1/uvm_gpu_support.c" uvm_gpu_sysmem_alloc)
 	pin_dead "$_b" || return 1
 	pin_has "$_b" '^[[:space:]]*if \(!uvm_sysmem_size_ok\(bytes\)\)$' || return 1
 	pin_has "$_b" '^[[:space:]]*return \(NV_ERR_INVALID_ARGUMENT\);' || return 1
 	# the request is never rewritten before it is used
 	! printf '%s\n' "$_b" | grep -Eq '(^|[^=!<>])[[:space:]]bytes[[:space:]]*=[^=]'
 }
-pin_dma "$SYS" || { echo "FAIL pin dma does not hold on $SYS"; rc=1; }
+pin_flat_or_die "$SYS" "$T/view"
+pin_dma "$T/view" || { echo "FAIL pin dma does not hold on $SYS"; rc=1; }
 
 # planted defects
-pin_mutate "tag back to 64 MiB" pin_dma uvm_gpu.c 's|NULL, NULL, UVM_GPU_DMA_MAXSIZE, 1, UVM_GPU_DMA_MAXSIZE, 0,|NULL, NULL, 64u << 20, 1, 64u << 20, 0,|'
-pin_mutate "tag maxsize doubled" pin_dma uvm_gpu.c 's|NULL, NULL, UVM_GPU_DMA_MAXSIZE, 1,|NULL, NULL, UVM_GPU_DMA_MAXSIZE * 2, 1,|'
+pin_mutate "tag back to 64 MiB" pin_dma "uvm_gpu.c uvm_gpu_support.c" 's|NULL, NULL, UVM_GPU_DMA_MAXSIZE, 1, UVM_GPU_DMA_MAXSIZE, 0,|NULL, NULL, 64u << 20, 1, 64u << 20, 0,|'
+pin_mutate "tag maxsize doubled" pin_dma "uvm_gpu.c uvm_gpu_support.c" 's|NULL, NULL, UVM_GPU_DMA_MAXSIZE, 1,|NULL, NULL, UVM_GPU_DMA_MAXSIZE * 2, 1,|'
 pin_mutate "constant raised" pin_dma uvm_pt_loop.h 's|^#define	UVM_GPU_DMA_MAXSIZE	PAGE_SIZE|#define	UVM_GPU_DMA_MAXSIZE	(PAGE_SIZE * 2)|'
-pin_mutate "size check removed" pin_dma uvm_gpu.c 's|if (!uvm_sysmem_size_ok(bytes))|if (0 \&\& !uvm_sysmem_size_ok(bytes))|'
-pin_mutate "size check commented out" pin_dma uvm_gpu.c 's|^\([[:space:]]*\)if (!uvm_sysmem_size_ok(bytes))|\1/* if (!uvm_sysmem_size_ok(bytes)) */|'
-pin_mutate "request rewritten" pin_dma uvm_gpu.c 's|^\([[:space:]]*\)error = bus_dmamem_alloc(gpu->dmat, kva|\1bytes = 64u << 20;\n&|'
+pin_mutate "size check removed" pin_dma uvm_gpu_support.c 's|if (!uvm_sysmem_size_ok(bytes))|if (0 \&\& !uvm_sysmem_size_ok(bytes))|'
+pin_mutate "size check commented out" pin_dma uvm_gpu_support.c 's|^\([[:space:]]*\)if (!uvm_sysmem_size_ok(bytes))|\1/* if (!uvm_sysmem_size_ok(bytes)) */|'
+pin_mutate "request rewritten" pin_dma uvm_gpu_support.c 's|^\([[:space:]]*\)error = bus_dmamem_alloc(gpu->dmat, kva|\1bytes = 64u << 20;\n&|'
 pin_mutate "size rule loosened" pin_dma uvm_pt_loop.h 's|bytes <= UVM_GPU_DMA_MAXSIZE|bytes <= UVM_GPU_DMA_MAXSIZE * 2|'
 pin_mutate "size rule allows zero" pin_dma uvm_pt_loop.h 's|bytes != 0 \&\& ||'
 

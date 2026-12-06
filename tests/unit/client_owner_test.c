@@ -2,7 +2,7 @@
  * Copyright (c) 2026 REVYTECH, Inc.
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * client_owner_test.c - the RM client ownership rule (sys/uvm_client_owner.h,
+ * client_owner_test.c - the RM client ownership rule (sys/nvidia/ioctl/uvm_client_owner.h,
  * Track #2373).  A small world has two users, each with an nvidiactl file
  * and a client allocated on it, a file that is not an nvidiactl file and a
  * closed fd.  Every request that carries an rmCtrlFd is run against every
@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <errno.h>
 
-#include "uvm_client_owner.h"
+#include "nvidia/ioctl/uvm_client_owner.h"
 
 static int fails;
 

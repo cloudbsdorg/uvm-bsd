@@ -7,7 +7,7 @@
 # that carries an RM client handle calls it before RM sees the handle.  This
 # pins the call sites:
 #   (1) every struct of nvidia_uvm_ioctl.h with an rmCtrlFd member has an
-#       entry in UVM_OWNER_REQUESTS (sys/uvm_client_owner.h), and the other
+#       entry in UVM_OWNER_REQUESTS (sys/nvidia/ioctl/uvm_client_owner.h), and the other
 #       way round;
 #   (2) the handler of each entry (uvm_h_<name>) calls uvm_client_hold with
 #       that entry's enumerator before the call into the VA space code that
@@ -34,14 +34,21 @@ WORK=${GB10_WORK:-$HOME/work/gb10}
 mkdir -p "$WORK/tmp"
 T=$(mktemp -d "$WORK/tmp/client-owner-pins.XXXXXXXX")
 trap 'rm -rf "$T"' EXIT HUP INT QUIT TERM
+
+# the ioctl test programs with their part headers inlined (see pin_inline)
+[ -n "$(command -v pin_inline)" ] || { . "$TESTSDIR/pins_lib.sh"; }
+INL=$T/inl; mkdir -p "$INL"
+for _p in uvm_owner_probe uvm_owner_race uvm_ioctl_test; do pin_inline "$TESTSDIR/ioctl/$_p.c" "$INL/$_p.c" || { echo "FAIL pin_inline: $_p"; exit 1; }; done
 . "$TESTSDIR/pins_lib.sh"
 
 # check_tree <sys dir>: prints one line per problem; no output = clean
 check_tree() {
 	sysd=$1
-	hdr=$sysd/nvidia_uvm_ioctl.h
+	hdr="$sysd/nvidia_uvm_params_vas.h $sysd/nvidia_uvm_params_mem.h"
 	own=$sysd/uvm_client_owner.h
-	ioc=$sysd/uvm_ioctl.c
+	# the ioctl code may be several files: the checks read them as one text
+	ioc=$T/ioc_all.c
+	cat "$sysd"/uvm_ioctl*.[ch] > "$ioc"
 
 	# (1) structs with rmCtrlFd, as UVM_OWNER_<name>
 	awk '
@@ -51,7 +58,7 @@ check_tree() {
 		n = $2; sub(/;$/, "", n)
 		if (has && n ~ /_PARAMS$/) { sub(/_PARAMS$/, "", n); print "UVM_OWNER_" substr(n, 5) }
 		inside = 0
-	}' "$hdr" | sort > "$T/from_header"
+	}' $hdr | sort > "$T/from_header"
 	sed -n 's/^[[:space:]]*X(\(UVM_OWNER_[A-Z0-9_]*\)).*/\1/p' "$own" | sort > "$T/from_list"
 	diff "$T/from_header" "$T/from_list" > "$T/d1" || sed 's/^/rmCtrlFd structs vs UVM_OWNER_REQUESTS: /' "$T/d1"
 
@@ -62,12 +69,15 @@ check_tree() {
 		awk -v fn="$fn" -v e="$e" '
 		/^[a-z_0-9]+\(/ { cur = $0; sub(/\(.*/, "", cur) }
 		{ line[NR] = $0 }
+		cur == fn && /return \(uvm_client_run\(td, / && index($0, e ",") && !via { via = NR }
 		cur == fn && /status = uvm_client_hold\(td, / && index($0, e ",") && !chk { chk = NR }
 		cur == fn && /uvm_vas_[a-z_]+\(vas, params\)/ && !use { use = NR }
 		cur == fn && /UVM_NOT_YET/ && !use { use = NR }
 		cur == fn && /uvm_client_release\(td, &hold\)/ && !rel { rel = NR }
 		END {
-			if (!chk) print fn ": no status = uvm_client_hold(td, " e ", ...) call"
+			# a handler that goes through uvm_client_run hands the hold, the refusal and the release to it (pinned below)
+			if (via) { if (line[via] !~ /uvm_vas_[a-z_]+\)\);$/) print fn ": uvm_client_run is not given a VA space operation"; exit }
+			if (!chk) print fn ": no status = uvm_client_hold(td, " e ", ...) call or uvm_client_run(td, " e ", ...)"
 			else if (line[chk + 1] !~ /if \(status != NV_OK\)/ || line[chk + 2] !~ /return \(status\);/)
 				print fn ": the refusal of uvm_client_hold is not returned (expected if (status != NV_OK) return (status); right after it)"
 			else if (use && use < chk) print fn ": the check comes after the call that reaches RM"
@@ -77,6 +87,20 @@ check_tree() {
 		}' "$T/ioc.stripped"
 		pin_dead "$(pin_fn "$ioc" "$fn")" || echo "$fn: a disabled-code form (if (0, 0 &&, || 1) in the handler"
 	done < "$T/from_list"
+	# (2b) uvm_client_run: the hold, its refusal returned at once, then the operation, then the release
+	pin_fn "$ioc" uvm_client_run | awk '
+	/status = uvm_client_hold\(td, req, / && !chk { chk = NR }
+	{ line[NR] = $0 }
+	/status = op\(vas, params\);/ && !use { use = NR }
+	/uvm_client_release\(td, &hold\);/ && !rel { rel = NR }
+	END {
+		if (!chk) print "uvm_client_run: no status = uvm_client_hold(td, req, ...) call"
+		else if (line[chk + 1] !~ /if \(status != NV_OK\)/ || line[chk + 2] !~ /return \(status\);/)
+			print "uvm_client_run: the refusal of uvm_client_hold is not returned right after it"
+		else if (!use || use < chk) print "uvm_client_run: the operation is missing or comes before the check"
+		else if (!rel || rel < use) print "uvm_client_run: the release is missing or comes before the work it guards"
+	}'
+	pin_dead "$(pin_fn "$ioc" uvm_client_run)" || echo "uvm_client_run: a disabled-code form"
 	pin_strip "$sysd/uvm_main.c" | grep -qF 'MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);' || echo "uvm_main.c: no live MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2) (a comment does not count)"
 	pin_dead "$(pin_fn "$ioc" uvm_client_hold)" || echo "uvm_client_hold: a disabled-code form"
 	pin_dead "$(pin_fn "$ioc" uvm_client_release)" || echo "uvm_client_release: a disabled-code form"
@@ -90,35 +114,43 @@ check_tree() {
 }
 
 rc=0
-out=$(check_tree "$REPO/sys")
+FLAT=$T/flat
+pin_flat_or_die "$REPO/sys" "$FLAT"
+out=$(check_tree "$FLAT")
 if [ -z "$out" ]; then echo "ok   call sites of the client ownership check"; else echo "FAIL call sites:"; echo "$out"; rc=1; fi
 
-plant() {	# plant <name> <file> <sed>
+IOCTL_FILES="uvm_ioctl.c uvm_ioctl_init.c uvm_ioctl_client.c uvm_ioctl_gpu.c uvm_ioctl_mem.c uvm_ioctl_priv.h"
+plant() {	# plant <name> <files> <sed>: the expression is applied to each file and must change one
 	mkdir -p "$T/p-$1"
-	cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-$1/"
-	sed -e "$3" "$REPO/sys/$2" > "$T/p-$1/$2"
-	if cmp -s "$REPO/sys/$2" "$T/p-$1/$2"; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
+	pin_flat_or_die "$REPO/sys" "$T/p-$1/"
+	_changed=0
+	for _f in $2; do
+		sed -e "$3" "$FLAT/$_f" > "$T/p-$1/$_f.new"
+		if cmp -s "$FLAT/$_f" "$T/p-$1/$_f.new"; then rm -f "$T/p-$1/$_f.new"; else mv "$T/p-$1/$_f.new" "$T/p-$1/$_f"; _changed=1; fi
+	done
+	if [ "$_changed" = 0 ]; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
-plant no-check-register-gpu uvm_ioctl.c 's/UVM_OWNER_REGISTER_GPU, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-vaspace uvm_ioctl.c 's/UVM_OWNER_REGISTER_GPU_VASPACE, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-channel uvm_ioctl.c 's/UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-map uvm_ioctl.c 's/UVM_OWNER_MAP_EXTERNAL_ALLOCATION, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-p2p uvm_ioctl.c 's/UVM_OWNER_ALLOC_DEVICE_P2P, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-register-gpu "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_GPU, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-vaspace "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_GPU_VASPACE, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-channel "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-map "$IOCTL_FILES" 's/UVM_OWNER_MAP_EXTERNAL_ALLOCATION, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-p2p "$IOCTL_FILES" 's/UVM_OWNER_ALLOC_DEVICE_P2P, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
 
-plant commented-hold uvm_ioctl.c 's|^	status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL.*|	status = NV_OK; /* status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd, p->hClient, 0, \&hold); */|'
-plant disabled-hold uvm_ioctl.c 's|^	if (status != NV_OK)$|	if (0 \&\& status != NV_OK)|'
+plant commented-hold "$IOCTL_FILES" 's|^	status = uvm_client_hold(td, req, .*|	status = NV_OK; /* status = uvm_client_hold(td, req, rmCtrlFd, hClient, hSmcPartRef, \&hold); */|'
+plant disabled-hold "$IOCTL_FILES" 's|^	if (status != NV_OK)$|	if (0 \&\& status != NV_OK)|'
 plant module-depend-commented uvm_main.c 's|^MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);|/* MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2); */|'
-plant ignore-status uvm_ioctl.c '/status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL/{n;N;d;}'
-plant no-release-first-handler uvm_ioctl.c '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
+plant ignore-status "$IOCTL_FILES" '/status = uvm_client_hold(td, req,/{n;N;d;}'
+plant ignore-status-p2p "$IOCTL_FILES" '/status = uvm_client_hold(td, UVM_OWNER_ALLOC_DEVICE_P2P/{n;N;d;}'
+plant no-release-first-handler "$IOCTL_FILES" '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
 # the hold moved after the work in one handler: swap the two statements
 mkdir -p "$T/p-moved-after"
-cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-moved-after/"
-if python3 -I - "$T/p-moved-after/uvm_ioctl.c" <<'PY'
+pin_flat_or_die "$REPO/sys" "$T/p-moved-after/"
+if python3 -I - "$T/p-moved-after/uvm_ioctl_client.c" <<'PY'
 import re, sys
 p = sys.argv[1]
 s = open(p).read()
-m = re.search(r"(\tstatus = uvm_client_hold\(td, UVM_OWNER_REGISTER_CHANNEL[^\n]*\n\tif \(status != NV_OK\)\n\t\treturn \(status\);\n)(\tstatus = uvm_vas_register_channel\(vas, params\);\n)", s)
+m = re.search(r"(\tstatus = uvm_client_hold\(td, req,[^\n]*\n\tif \(status != NV_OK\)\n\t\treturn \(status\);\n)(\tstatus = op\(vas, params\);\n)", s)
 if m is None:
     sys.exit(3)
 s = s[:m.start()] + m.group(2) + m.group(1) + s[m.end():]
@@ -131,15 +163,15 @@ else
 fi
 append_plant() {	# append_plant <name> <file> <text>
 	mkdir -p "$T/p-$1"
-	cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-$1/"
+	pin_flat_or_die "$REPO/sys" "$T/p-$1/"
 	printf '%s\n' "$3" >> "$T/p-$1/$2"
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
-append_plant unlisted-request nvidia_uvm_ioctl.h 'typedef struct {
+append_plant unlisted-request nvidia_uvm_params_vas.h 'typedef struct {
 	NvS32 rmCtrlFd;
 	NV_STATUS rmStatus;
 } UVM_NEW_THING_PARAMS;'
-append_plant new-consumer-assign uvm_va_space.c 'NV_STATUS
+append_plant new-consumer-assign uvm_va_space_range.c 'NV_STATUS
 uvm_new_assign(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 {
 	UvmGpuClientInfo client;
@@ -147,7 +179,7 @@ uvm_new_assign(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 	client.hClient = p->hClient;
 	return (nvUvmInterfaceGetGpuInfo(gpu, &client));
 }'
-append_plant new-consumer uvm_va_space.c 'NV_STATUS
+append_plant new-consumer uvm_va_space_range.c 'NV_STATUS
 uvm_new_path(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 {
 	return (nvUvmInterfaceDupMemory(gpu->rm_device, p->hClient, p->hMemory, 0, 0));
@@ -161,16 +193,16 @@ probe_rows() {	# probe_rows <probe source>: prints each missing row
 		grep -qF -- "$row" "$1" || echo "uvm_owner_probe.c lost the row: $row"
 	done
 }
-if [ -z "$(probe_rows "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "ok   the probe keeps its control rows"; else echo "FAIL probe rows:"; probe_rows "$REPO/tests/ioctl/uvm_owner_probe.c"; rc=1; fi
-grep -v 'own fd, own handle (owner)' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut"
+if [ -z "$(probe_rows "$INL/uvm_owner_probe.c")" ]; then echo "ok   the probe keeps its control rows"; else echo "FAIL probe rows:"; probe_rows "$INL/uvm_owner_probe.c"; rc=1; fi
+grep -v 'own fd, own handle (owner)' "$INL/uvm_owner_probe.c" > "$T/probe.mut"
 if [ -z "$(probe_rows "$T/probe.mut")" ]; then echo "FAIL plant probe-owner-row-dropped stays green"; rc=1; else echo "ok   plant probe-owner-row-dropped is red"; fi
 
-grep -v 'a dup of own fd with a limited ioctl list, own handle' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut2"
-if cmp -s "$REPO/tests/ioctl/uvm_owner_probe.c" "$T/probe.mut2"; then echo "FAIL plant probe-limited-row-dropped changed nothing"; rc=1
+grep -v 'a dup of own fd with a limited ioctl list, own handle' "$INL/uvm_owner_probe.c" > "$T/probe.mut2"
+if cmp -s "$INL/uvm_owner_probe.c" "$T/probe.mut2"; then echo "FAIL plant probe-limited-row-dropped changed nothing"; rc=1
 elif [ -z "$(probe_rows "$T/probe.mut2")" ]; then echo "FAIL plant probe-limited-row-dropped stays green"; rc=1; else echo "ok   plant probe-limited-row-dropped is red"; fi
 
 # the race loops prove nothing when they did nothing: the vacuity rule is in one place and sets "bad"
-RACE=$REPO/tests/ioctl/uvm_owner_race.c
+RACE=$INL/uvm_owner_race.c
 race_pins() {	# race_pins <source>: prints each problem
 	pin_strip "$1" > "$T/race.stripped"
 	# the vacuity rule is run, not read: the function is cut out of the source and fed rows
@@ -337,11 +369,11 @@ boot_pins() {	# boot_pins <script> <probe source>
 		  if [ -n "$msg" ]; then case $out in *"$msg"*) ;; *) echo "validation fixture $name: said '$out', wanted '$msg'" ;; esac; fi )
 	done
 }
-if [ -z "$(boot_pins "$BOOT" "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "ok   the boot script: refusal field, row reading on fixtures, RE-RUN, validation, busy device"; else echo "FAIL boot script:"; boot_pins "$BOOT" "$REPO/tests/ioctl/uvm_owner_probe.c"; rc=1; fi
+if [ -z "$(boot_pins "$BOOT" "$INL/uvm_owner_probe.c")" ]; then echo "ok   the boot script: refusal field, row reading on fixtures, RE-RUN, validation, busy device"; else echo "FAIL boot script:"; boot_pins "$BOOT" "$INL/uvm_owner_probe.c"; rc=1; fi
 boot_plant() {	# boot_plant <name> <sed>
 	sed -e "$2" "$BOOT" > "$T/boot.mut"
 	if cmp -s "$BOOT" "$T/boot.mut"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
-	if [ -z "$(boot_pins "$T/boot.mut" "$REPO/tests/ioctl/uvm_owner_probe.c")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
+	if [ -z "$(boot_pins "$T/boot.mut" "$INL/uvm_owner_probe.c")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
 boot_plant no-rerun-verdict 's/say "RE-RUN"/say "FAIL"/'
 boot_plant no-busy-guard 's/another process holds \/dev\/nvidiactl/something/'
@@ -374,13 +406,13 @@ boot_plant loop5-cause-generic 's/could not be exercised/did no work/'
 boot_plant failed-arm-dead 's/"failed":true/"failed":nope/'
 boot_plant stale-busy-check 's/fstat.race/fstat.before/g'
 boot_plant vacuous-says-fail 's/say "RE-RUN loop/fail "loop/'
-sed -e 's/\\"refusal\\"/\\"refused_x\\"/' "$REPO/tests/ioctl/uvm_owner_probe.c" > "$T/probe.mut3"
+sed -e 's/\\"refusal\\"/\\"refused_x\\"/' "$INL/uvm_owner_probe.c" > "$T/probe.mut3"
 if [ -z "$(boot_pins "$BOOT" "$T/probe.mut3")" ]; then echo "FAIL plant probe-no-refusal-field stays green"; rc=1; else echo "ok   plant probe-no-refusal-field is red"; fi
 
 # the version pins the man page promises: a live MODULE_DEPEND on exactly version 2 (uvm_main.c; nvidia.ko's MODULE_VERSION is pinned in nvidia-gb10-freebsd tests/client_owner_test.sh)
-mkdir -p "$T/p-depend-1"; cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-depend-1/"
-sed -e 's/MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);/MODULE_DEPEND(nvidia_uvm, nvidia, 1, 1, 1);/' "$REPO/sys/uvm_main.c" > "$T/p-depend-1/uvm_main.c"
-if cmp -s "$REPO/sys/uvm_main.c" "$T/p-depend-1/uvm_main.c"; then echo "FAIL plant module-depend-version-1 changed nothing"; rc=1
+mkdir -p "$T/p-depend-1"; pin_flat_or_die "$REPO/sys" "$T/p-depend-1/"
+sed -e 's/MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);/MODULE_DEPEND(nvidia_uvm, nvidia, 1, 1, 1);/' "$FLAT/uvm_main.c" > "$T/p-depend-1/uvm_main.c"
+if cmp -s "$FLAT/uvm_main.c" "$T/p-depend-1/uvm_main.c"; then echo "FAIL plant module-depend-version-1 changed nothing"; rc=1
 elif [ -z "$(check_tree "$T/p-depend-1")" ]; then echo "FAIL plant module-depend-version-1 stays green"; rc=1; else echo "ok   plant module-depend-version-1 is red"; fi
 
 # the man page says what a load failure looks like against an older nvidia.ko
@@ -395,9 +427,9 @@ fi
 
 # the rule itself: the pure test must go red on a weakened rule
 model_plant() {	# model_plant <name> <sed>
-	mkdir -p "$T/m-$1"
-	sed -e "$2" "$REPO/sys/uvm_client_owner.h" > "$T/m-$1/uvm_client_owner.h"
-	if cmp -s "$REPO/sys/uvm_client_owner.h" "$T/m-$1/uvm_client_owner.h"; then echo "FAIL plant $1 did not change the header"; rc=1; return; fi
+	mkdir -p "$T/m-$1/nvidia/ioctl"
+	sed -e "$2" "$FLAT/uvm_client_owner.h" > "$T/m-$1/nvidia/ioctl/uvm_client_owner.h"
+	if cmp -s "$FLAT/uvm_client_owner.h" "$T/m-$1/nvidia/ioctl/uvm_client_owner.h"; then echo "FAIL plant $1 did not change the header"; rc=1; return; fi
 	if ! cc -std=c11 -Wall -Wextra -I "$T/m-$1" -I "$REPO/sys" -o "$T/m-$1/t" "$REPO/tests/unit/client_owner_test.c" 2>"$T/m-$1/err"; then
 		echo "FAIL plant $1 does not compile: $(head -3 "$T/m-$1/err")"; rc=1; return
 	fi
@@ -493,15 +525,16 @@ gid_checks() {	# gid_checks <dir>: prints one line per check that fails; nothing
 	return 0
 }
 GD=$T/gid-ok
-mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$GD/"
+mkdir "$GD" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$INL/uvm_owner_probe.c" "$INL/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$GD/"
 if ! gid_prog "$GD"; then echo "FAIL the probe or the race loops do not build with -Wall -Wextra -Werror: $(head -3 "$GD/err")"; rc=1
 elif [ -z "$(gid_checks "$GD")" ]; then echo "ok   -g and -t: empty, negative, junk, gid 0 and out-of-range values are refused by the parser; a valid one is not; the drop order is pinned"
 else echo "FAIL the -g and -t options:"; gid_checks "$GD"; rc=1; fi
 gid_plant() {	# gid_plant <name> <file> <sed> [<text the report must hold>]
 	_p=$T/gid-$1
-	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$REPO/tests/ioctl/uvm_owner_probe.c" "$REPO/tests/ioctl/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$_p/"
-	sed -e "$3" "$REPO/tests/ioctl/$2" > "$_p/$2"
-	if cmp -s "$REPO/tests/ioctl/$2" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
+	mkdir "$_p" && cp "$REPO/tests/ioctl/uvm_owner_args.h" "$INL/uvm_owner_probe.c" "$INL/uvm_owner_race.c" "$REPO/tests/ioctl/uvm_rm_client.h" "$_p/"
+	if [ -f "$INL/$2" ]; then _src=$INL/$2; else _src=$REPO/tests/ioctl/$2; fi
+	sed -e "$3" "$_src" > "$_p/$2"
+	if cmp -s "$_src" "$_p/$2"; then echo "FAIL plant $1 changed nothing"; rc=1; return; fi
 	if ! gid_prog "$_p"; then echo "FAIL plant $1 does not build: $(head -3 "$_p/err")"; rc=1; return; fi
 	_r=$(gid_checks "$_p")
 	if [ -z "$_r" ]; then echo "FAIL plant $1 stays green"; rc=1
@@ -653,7 +686,7 @@ group_plant node-group-unreadable-no-module 's/is the RM module (nvidia.ko) load
 # the ioctl suite must ask the shared rules (tests/ioctl/uvm_rm_node.h): a suite that decides for itself
 # would blame the module again, and the row that needs the RM node would fail for a caller that is simply
 # not in the node's group.  The row that needs no node stays unconditional.
-IOCTLSUITE=$REPO/tests/ioctl/uvm_ioctl_test.c
+IOCTLSUITE=$INL/uvm_ioctl_test.c
 suite_pins() {	# suite_pins <source>: prints one line per problem
 	grep -qF '#include "uvm_rm_node.h"' "$1" || echo "the ioctl suite does not include the rules of the RM node"
 	grep -qF 'uvm_rm_node_verdict(err)' "$1" || echo "the ioctl suite does not ask the rule for the verdict"

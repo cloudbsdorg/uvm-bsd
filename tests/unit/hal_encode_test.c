@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * hal_encode_test.c - the pure method, GPFIFO-entry and fault-entry
- * encoders of sys/uvm_hal_methods.h produce the bit patterns of uvm-spec r1,
+ * encoders of sys/nvidia/hal/uvm_hal_methods.h produce the bit patterns of uvm-spec r1,
  * 04-channels-and-copy-engine.md section 1 and 12-hal-per-generation.md
  * sections 1, 5 and 7, for the Blackwell GB20x host class (0xCA6F) and
  * copy class (0xCAB5), and the generation tables answer as section 12 says.
@@ -14,7 +14,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "uvm_hal_methods.h"
+#include "nvidia/hal/uvm_hal_methods.h"
+#include "nvidia/chips/gb20x/uvm_gb20x.h"
 
 static int fails;
 
@@ -227,13 +228,13 @@ main(void)
 		CHECK(f.mmu_engine_id == 0x45 && f.fault_type == 2 && f.client_id == 0x18 &&
 		    f.access_type == 2 && f.client_type == UVM_FAULT_CLIENT_HUB && f.gpc_id == 3,
 		    "fields");
-		CHECK(uvm_hal_blackwell_engine_type(0x45) == UVM_MMU_ENGINE_CE, "Blackwell 65..84 is CE");
-		CHECK(uvm_hal_blackwell_engine_type(85) == UVM_MMU_ENGINE_HOST &&
-		    uvm_hal_blackwell_engine_type(129) == UVM_MMU_ENGINE_HOST, "Blackwell 85..129 is HOST");
-		CHECK(uvm_hal_blackwell_engine_type(384) == UVM_MMU_ENGINE_GRAPHICS &&
-		    uvm_hal_blackwell_engine_type(400) == UVM_MMU_ENGINE_GRAPHICS, "graphics base 384");
-		CHECK(uvm_hal_blackwell_engine_type(256) == UVM_MMU_ENGINE_BAR1 &&
-		    uvm_hal_blackwell_engine_type(320) == UVM_MMU_ENGINE_BAR2, "BAR1/BAR2");
+		CHECK(uvm_hal_gb20x_engine_type(0x45) == UVM_MMU_ENGINE_CE, "GB20x 65..84 is CE");
+		CHECK(uvm_hal_gb20x_engine_type(85) == UVM_MMU_ENGINE_HOST &&
+		    uvm_hal_gb20x_engine_type(129) == UVM_MMU_ENGINE_HOST, "GB20x 85..129 is HOST");
+		CHECK(uvm_hal_gb20x_engine_type(384) == UVM_MMU_ENGINE_GRAPHICS &&
+		    uvm_hal_gb20x_engine_type(400) == UVM_MMU_ENGINE_GRAPHICS, "graphics base 384");
+		CHECK(uvm_hal_gb20x_engine_type(256) == UVM_MMU_ENGINE_BAR1 &&
+		    uvm_hal_gb20x_engine_type(320) == UVM_MMU_ENGINE_BAR2, "BAR1/BAR2");
 		/* GET/PUT registers: PTR 19:0, bits 30/31 getptr-corrupted and overflow */
 		CHECK(uvm_fault_buffer_get_ptr(0xC00FFFFFu) == 0xFFFFF && uvm_fault_buffer_get_overflow(0x80000000u) &&
 		    uvm_fault_buffer_get_write(5) == ((1u << 30) | (1u << 31) | 5u), "GET register fields");
@@ -243,6 +244,22 @@ main(void)
 		    "canonical address");
 	}
 
+	/* the registry: no generation is registered twice, and a missing generation is not a crash */
+	{
+		const struct uvm_hal_generation **a, **b;
+		int seen = 0, dup = 0;
+
+		UVM_HAL_GENERATION_FOREACH(a) {
+			seen++;
+			UVM_HAL_GENERATION_FOREACH(b)
+				if (a != b && (*a)->arch == (*b)->arch)
+					dup++;
+		}
+		CHECK(seen == 5 && dup == 0, "the registry holds 5 generations with distinct architecture ids (%d, %d)",
+		    seen, dup);
+		CHECK(uvm_hal_engine_type(NULL, 70) == UVM_MMU_ENGINE_UNKNOWN, "no generation: engine type unknown");
+	}
+
 	/* 12 section 1: generation selection */
 	{
 		const struct uvm_hal_generation *g;
@@ -250,18 +267,24 @@ main(void)
 		g = uvm_hal_generation_by_arch(0x1B0);
 		CHECK(g != NULL && g->mmu_version == 3 && g->max_channel_va == (1ULL << 57) &&
 		    g->supported && g->needs_pb_segment_base && g->host_class == 0xCA6F && g->ce_class == 0xCAB5,
-		    "Blackwell GB20x generation");
+		    "GB20x generation");
 		g = uvm_hal_generation_by_arch(0x1A0);
-		CHECK(g != NULL && !g->supported && g->mmu_version == 3, "Blackwell GB100 is a stub");
+		CHECK(g != NULL && !g->supported && g->mmu_version == 3, "GB100 is a stub");
 		g = uvm_hal_generation_by_arch(0x180);
-		CHECK(g != NULL && !g->supported && g->max_channel_va == (1ULL << 57), "Hopper is a stub");
+		CHECK(g != NULL && !g->supported && g->max_channel_va == (1ULL << 57), "GH100 is a stub");
 		g = uvm_hal_generation_by_arch(0x170);
 		CHECK(g != NULL && !g->supported && g->mmu_version == 2 && g->max_channel_va == (1ULL << 40),
-		    "Ampere is a stub");
+		    "GA10x is a stub");
 		g = uvm_hal_generation_by_arch(0x190);
-		CHECK(g != NULL && !g->supported && g->mmu_version == 2, "Ada is a stub");
+		CHECK(g != NULL && !g->supported && g->mmu_version == 2, "AD10x is a stub");
 		CHECK(uvm_hal_generation_by_arch(0x160) == NULL && uvm_hal_generation_by_arch(0) == NULL,
 		    "unknown architectures");
+		/* the names the log prints are chip-family names, never marketing names */
+		CHECK(strcmp(uvm_hal_generation_by_arch(0x1B0)->name, "GB20x") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x1A0)->name, "GB100") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x180)->name, "GH100") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x170)->name, "GA10x") == 0 &&
+		    strcmp(uvm_hal_generation_by_arch(0x190)->name, "AD10x") == 0, "generation names");
 		/* both class pairs RM may report for the GB206 are accepted */
 		CHECK(uvm_hal_classes_supported(0x1B0, 0xCA6F, 0xCAB5) &&
 		    uvm_hal_classes_supported(0x1B0, 0xC96F, 0xC9B5) &&

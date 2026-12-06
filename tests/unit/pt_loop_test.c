@@ -20,7 +20,7 @@
 #include <string.h>
 
 #define	PAGE_SIZE	4096
-#include "uvm_pt_loop.h"
+#include "nvidia/page_tree/uvm_pt_loop.h"
 
 static int fails;
 

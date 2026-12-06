@@ -47,7 +47,7 @@ Phases 0 and 1 of the specification's plan:
 | `nvidia.ko` glue (phase 0) | in the `nvidia-gb10-freebsd` repository, branch `agent/uvm-phase0`: `nvidia.ko` exports the 60 `nvUvmInterface*` entry points, runs UVM's interrupt top half before RM's own service, and hands UVM the fault-buffer stacks |
 | Device nodes, ioctl dispatch, fd state machine | done: raw Linux request numbers through the Linuxulator, a native encoding for FreeBSD callers, every structure copied in and out whole, `rmStatus` carries the result |
 | `UVM_INITIALIZE`, `UVM_MM_INITIALIZE`, teardown | done; the secondary fd holds a users reference on the bound map and its release runs the mm shutdown (01 section 3.4, 03 section 2.1); answers `NV_OK` |
-| GPU registration through RM | done: device, address space, fault buffers, interrupt ownership, PMA object, copy-engine channels; Blackwell GB20x has the HAL, other generations are refused at registration |
+| GPU registration through RM | done: device, address space, fault buffers, interrupt ownership, PMA object, copy-engine channels; GB20x has the HAL, other generations are refused at registration |
 | GPU VA space registration (page directory hand-over) | done, page tables in system memory written by the copy engine |
 | Channel registration with resource mapping | done |
 | External ranges, `cudaMalloc` mappings, sparse mappings, unmap, free, validate | done |
@@ -73,24 +73,99 @@ Locking, memory and logging (Track #2295):
 
 | Path | What |
 |---|---|
-| `sys/nvidia_uvm_ioctl.h` | the user ABI (request numbers, parameter structures, status codes), usable from userland |
-| `sys/nvidia_uvm_status.h` | the `NV_STATUS` table and the status-to-errno translation |
-| `sys/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` (entry points, shared structures, callback table) |
-| `sys/uvm_hal_methods.h` | pure encoders: method stream, GPFIFO entries, fault entries, the generation table |
-| `sys/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
-| `sys/uvm.h` | internal types and the lock order |
+| `sys/uvm.h` | the lock order, the module state and the umbrella of the internal type headers |
+| `sys/uvm_base.h` | the kernel includes, logging, processor ids and the GPU mask every UVM header builds on |
 | `sys/uvm_main.c` | module, device nodes, RM session and callbacks, tunables |
+| `sys/uvm_mmap.c` | mmap (semaphore pools, managed ranges) |
+| `sys/uvm_compat.h` | the interface the native module exports to a compatibility provider (the Linux bridge) |
+| `sys/uvm_managed_state.h` | the decisions behind a managed range's mmap and lifetime, pure functions |
+| `sys/uvm_mm_state.h` | the UVM_MM_INITIALIZE decision table and the bound memory map states, pure functions |
+| `sys/uvm_pager_ref.h` | who owns the memory reference of a semaphore pool's pager object, pure functions |
+| `sys/uvm_unload_state.h` | when the module may unload and a new open may start, pure functions |
+| `sys/core/` | the vendor-neutral core: ranges (`uvm_core_range.[ch]`), range groups (`uvm_core_group.[ch]`), devices (`uvm_core_device.[ch]`), the ops table (`uvm_core_ops.h`), OS glue and shared types (`uvm_core_os.h`, `uvm_core_types.h`) |
 | `sys/linux/uvm_linux.c` | `nvidia-uvm-linux.ko`, the optional Linux ioctl bridge (Linuxulator side) |
-| `tests/ko_native_test.sh` | `nvidia-uvm.ko` declares and imports nothing from the Linux layer or LinuxKPI; the bridge is the negative control |
-| `sys/uvm_ioctl.c` | dispatcher, fd state machine, one handler per request |
-| `sys/uvm_va_space.c` | VA spaces, ranges, GPU/GPU-VA-space/channel registration, external mappings, semaphore pools |
-| `sys/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
-| `sys/uvm_channel.c` | pushbuffer, channels, pushes, trackers |
-| `sys/uvm_page_tree.c` | page trees written by the copy engine |
-| `sys/uvm_faults.c` | fault buffers, interrupt control, top and bottom halves |
-| `sys/uvm_mmap.c` | mmap (semaphore pools) |
-| `tests/unit/` | userland unit tests of the pure parts, each written red first |
+| `sys/va_space/uvm_va_space.c` | VA space lifetime: create, reference counting, destroy |
+| `sys/va_space/uvm_va_space_range.c` | ranges: creation, the checks every request makes (interval, attributes, GPU lookup by UUID), destroy, free, validate |
+| `sys/va_space/uvm_va_space_group.c` | range groups |
+| `sys/va_space/uvm_va_space_gpu.c` | GPU registration and the processor UUID table |
+| `sys/va_space/uvm_va_space_gpu_va_space.c` | GPU VA spaces |
+| `sys/va_space/uvm_va_space_mm.c` | the bound memory map and the mm shutdown |
+| `sys/va_space/uvm_va_space_channel.c` | user channels and channel resource ranges |
+| `sys/va_space/uvm_va_space_sema.c` | semaphore pool ranges |
+| `sys/va_space/uvm_va_space_managed.c` | managed ranges and their pager objects |
+| `sys/va_space/uvm_va_space_ext_mapping.c` | the external mapping machinery |
+| `sys/va_space/uvm_va_space_ext_requests.c` | external ranges and the map, sparse-map and unmap requests |
+| `sys/va_space/uvm_va_space_sked.c` | dynamic-parallelism ranges |
+| `sys/va_space/uvm_va_space_priv.h` | what the VA space files share |
+| `sys/va_space/uvm_va_types.h` | VA spaces, ranges, external mappings, semaphore pools and user channels |
+| `sys/nvidia/ioctl/uvm_ioctl.c` | dispatcher, fd state machine, the request table and the generic adapters of its shapes |
+| `sys/nvidia/ioctl/uvm_ioctl_table.h` | the types of the request table: row, node, VA space need, handler shape |
+| `sys/nvidia/ioctl/uvm_ioctl_priv.h` | the handlers declared from the table, and the not-yet log line |
+| `sys/nvidia/ioctl/uvm_ioctl_init.c` | handlers: UVM_INITIALIZE and UVM_MM_INITIALIZE |
+| `sys/nvidia/ioctl/uvm_ioctl_gpu.c` | handlers: GPU, GPU VA space and channel registration, the pageable queries |
+| `sys/nvidia/ioctl/uvm_ioctl_client.c` | the client ownership hold and release |
+| `sys/nvidia/ioctl/uvm_ioctl_mem.c` | handlers: external mapping, policy, migration, range groups, atomics, peer access, device P2P, tools |
+| `sys/nvidia/ioctl/nvidia_uvm_ioctl.h` | the user ABI in one include (the four headers below), usable from userland |
+| `sys/nvidia/ioctl/nvidia_uvm_types.h` | primitive types, enumerations, flags and the processor UUID of the user ABI |
+| `sys/nvidia/ioctl/nvidia_uvm_requests.h` | request numbers and the native FreeBSD request word |
+| `sys/nvidia/ioctl/nvidia_uvm_params_vas.h` | parameter structures: initialisation, GPU, VA space, channel, peer, range group, external range, semaphore pool |
+| `sys/nvidia/ioctl/nvidia_uvm_params_mem.h` | parameter structures: managed memory, migration, atomics, teardown, tools, access counters |
+| `sys/nvidia/ioctl/nvidia_uvm_status.h` | the `NV_STATUS` table and the status-to-errno translation |
+| `sys/nvidia/ioctl/uvm_client_owner.h` | who may name an RM client handle, pure functions |
+| `sys/nvidia/gpu/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
+| `sys/nvidia/gpu/uvm_gpu_support.c` | DMA memory the GPU reads, the instance pointer table, PMA callbacks, GPU lookup |
+| `sys/nvidia/gpu/uvm_gpu_intr.c` | the interrupt top half entry and system sleep |
+| `sys/nvidia/gpu/uvm_gpu_priv.h` | what the GPU files share |
+| `sys/nvidia/gpu/uvm_gpu_types.h` | the GPU object, fault buffers and the backend hookup |
+| `sys/nvidia/gpu/uvm_backend_nvidia.c` | the backend registration with the core and the device ops |
+| `sys/nvidia/gpu/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` in one include (the four headers below) |
+| `sys/nvidia/gpu/nvidia_uvm_rm_types.h` | RM handles and the GPU, address space, allocation and frame buffer structures |
+| `sys/nvidia/gpu/nvidia_uvm_rm_channel.h` | RM channel, memory and external mapping structures |
+| `sys/nvidia/gpu/nvidia_uvm_rm_fault.h` | RM fault, PMA, peer and access counter structures and the callback table |
+| `sys/nvidia/gpu/nvidia_uvm_rm_entry.h` | the nvUvmInterface* entry points nvidia.ko exports |
+| `sys/nvidia/gpu/uvm_fb_state.h` | the rules for a GPU without video memory, pure functions (no platform is named here) |
+| `sys/nvidia/channel/uvm_channel.c` | the channel manager: channel creation, copy engine choice, manager lifetime |
+| `sys/nvidia/channel/uvm_channel_push.c` | pushes: begin, inline data, end, wait |
+| `sys/nvidia/channel/uvm_channel_tracker.c` | trackers |
+| `sys/nvidia/channel/uvm_channel_progress.c` | tracking semaphores, completion progress, pushbuffer slots |
+| `sys/nvidia/channel/uvm_channel_probe.c` | the staged initialisation probes |
+| `sys/nvidia/channel/uvm_channel_debug.c` | the `debug_push` diagnostics |
+| `sys/nvidia/channel/uvm_channel_priv.h` | what the channel files share |
+| `sys/nvidia/channel/uvm_channel_types.h` | trackers, the pushbuffer, channels and pushes |
+| `sys/nvidia/faults/uvm_faults.c` | fault buffers, interrupt control, top and bottom halves |
+| `sys/nvidia/page_tree/uvm_page_tree.c` | page trees written by the copy engine: PTE kinds, create, destroy, put of PTE ranges |
+| `sys/nvidia/page_tree/uvm_page_tree_table.c` | page tables: zero, free, write a PDE, drop a reference |
+| `sys/nvidia/page_tree/uvm_page_tree_vec.c` | range vectors: the map, write and clear loops |
+| `sys/nvidia/page_tree/uvm_page_tree_priv.h` | what the page tree files share |
+| `sys/nvidia/page_tree/uvm_page_tree_types.h` | page tables, page trees and PTE ranges |
+| `sys/nvidia/page_tree/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
+| `sys/nvidia/page_tree/uvm_pte_fields.h` | the named bit fields, masks, shifts and table geometry the encoders use |
+| `sys/nvidia/page_tree/uvm_ext_pte.h` | sizing and reading the PTE buffer RM fills for an external allocation, pure functions |
+| `sys/nvidia/page_tree/uvm_ext_split.h` | the arithmetic that splits an external mapping around an unmapped interval, pure functions |
+| `sys/nvidia/page_tree/uvm_pt_loop.h` | the map loop with yield and signal stop, the log limiter and the DMA size rule, pure functions |
+| `sys/nvidia/page_tree/uvm_pt_refs.h` | the reference rule of the page-table tree, pure functions |
+| `sys/nvidia/hal/uvm_hal_methods.h` | the HAL headers in one include |
+| `sys/nvidia/hal/uvm_hal_regs.h` | method stream constants and the types the encoders share |
+| `sys/nvidia/hal/uvm_hal_host.h` | host method encoders |
+| `sys/nvidia/hal/uvm_hal_ce.h` | copy engine method encoders |
+| `sys/nvidia/hal/uvm_hal_entries.h` | GPFIFO entries and fault buffer entries |
+| `sys/nvidia/hal/uvm_hal_generation.h` | the generation description and its registry (a linker set) |
+| `sys/nvidia/hal/uvm_debug.h` | decoding of method streams and GPFIFO entries for the debug_push log, pure functions |
+| `sys/nvidia/chips/<generation>/` | one directory per GPU generation (`ga10x`, `ad10x`, `gh100`, `gb100`, `gb20x`): `<generation>_generation.c` registers its description in the generation linker set and `uvm_<generation>.h` names its architecture id, classes and engine ids; a new generation is a new directory and one word on the `CHIPS` line of `sys/Makefile` |
+| `sys/nvidia/platform/gb10/uvm_gb10_fb.h` | the GB10 SoC (chip GB20B) has no frame buffer: the description RM gives for it |
+| `sys/nvidia/platform/uvm_platform_arch.h` | picks the CPU-architecture hooks of the channel code: the architecture's own header, else the generic one |
+| `sys/nvidia/platform/aarch64/uvm_arch_aarch64.h` | the arm64 hooks (the doorbell barrier) |
+| `sys/nvidia/platform/generic/uvm_arch_generic.h` | the hooks for every other CPU architecture (amd64 included) |
+| `tests/unit/` | userland unit tests of the pure parts, each written red first; `ioctl_table_test.c` dumps the request table (`sys/nvidia/ioctl/uvm_ioctl_rows.def`) against `tests/data/ioctl_table.expected`; `hal_fixture_test.c` registers an invented generation |
 | `tests/ioctl/uvm_ioctl_test.c` | the ioctl harness of the test plan (section 1), native and Linux builds |
+| `tests/ioctl/uvm_ioctl_test_base.h` | the includes, the CHECK macro, the ioctl helpers and the node and fd state tests of the ioctl harness (static, included by it) |
+| `tests/ioctl/uvm_owner_probe.c` | the ownership probe: the two users, the request, the rows and the attack (the parts are the two headers below) |
+| `tests/ioctl/uvm_owner_probe_req.h` | the output helpers, the two sides, the ioctl and the request of the probe |
+| `tests/ioctl/uvm_owner_probe_rows.h` | the GPU node choice, the result rows and the attack of the probe |
+| `tests/ioctl/uvm_owner_race.c` | the ownership race loops: the loop table, the strangers and the watchdog |
+| `tests/ioctl/uvm_owner_race_threads.h` | the RM calls, thread bodies and the thread runner of the race loops |
+| `tests/ioctl/uvm_owner_race_procs.h` | the two-process helpers and loops 3 and 4 of the race loops |
+| `tests/ko_native_test.sh` | `nvidia-uvm.ko` declares and imports nothing from the Linux layer or LinuxKPI; the bridge is the negative control |
 | `tests/amd64_cross_check.sh` | compiles every module source for amd64 with the kernel's flags |
 | `man/nvidia-uvm.4` | the manual page |
 
@@ -153,7 +228,7 @@ first (that builds both modules). Without it the install stops with an error
 that names the bridge, the owner's build and the remedy, and it writes
 nothing. The root install also refuses a bridge that is older than its own
 sources in `sys/linux`, older than the shared headers it includes
-(`sys/nvidia_uvm_ioctl.h` and the like) or older than `nvidia-uvm.ko` itself:
+(`sys/nvidia/ioctl/nvidia_uvm_ioctl.h` and the like) or older than `nvidia-uvm.ko` itself:
 the bridge is loaded beside the native module and imports `uvm_cdev_is_ours`
 from it, so a bridge built against another native ABI must not be installed
 next to it. The native module is checked against `sys/` (the core lives in
@@ -191,10 +266,10 @@ only from the process that holds the `/dev/nvidiactl` file the client was alloca
   (module version 2; this module depends on exactly that version, so a later `MODULE_VERSION` needs this module's `MODULE_DEPEND` updated and rebuilt). With an older one,
   `kldload nvidia-uvm` fails with a version mismatch or `symbol nvUvmInterfaceClientHold
   undefined`, and an older `nvidia-uvm.ko` (version 1 dependency) refuses the new `nvidia.ko`.
-- **Files and tests:** the rule is `sys/uvm_client_owner.h`; `tests/unit/client_owner_test.c`
+- **Files and tests:** the rule is `sys/nvidia/ioctl/uvm_client_owner.h`; `tests/unit/client_owner_test.c`
   is its model test, `tests/client_owner_pins_test.sh` pins the call sites (and runs deliberately
   broken copies it must reject), `tests/client_owner_glue_test.sh` compiles the real glue of
-  `sys/uvm_ioctl.c` against fakes and runs it (with mutants that must fail), and the test-boot
+  `sys/nvidia/ioctl/uvm_ioctl.c` against fakes and runs it (with mutants that must fail), and the test-boot
   kit is `tests/ioctl/run_owner_boot.sh` (self-recording: the two-user probe
   `tests/ioctl/uvm_owner_probe.c` with `-j` JSON rows, the race loops
   `tests/ioctl/uvm_owner_race.c`, leftover checks, the CUDA vecadd run (Linux-only, a last resort, reported as info and never a verdict: it needs CUDA_PROG, the program the wrapper runs); run as root with

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * ext_split_test.c - the arithmetic that splits an external mapping around
- * an unmapped interval, of sys/uvm_ext_split.h, as uvm-spec r1 requires
+ * an unmapped interval, of sys/nvidia/page_tree/uvm_ext_split.h, as uvm-spec r1 requires
  * of UVM_UNMAP_EXTERNAL and of the replacement of overlapping mappings at
  * map time (01 section 5.5): a mapping that only partly overlaps the
  * interval is split so that only the overlap is removed (03 section 4.2).
@@ -16,7 +16,7 @@
 
 #include <stdio.h>
 
-#include "uvm_ext_split.h"
+#include "nvidia/page_tree/uvm_ext_split.h"
 
 static int fails;
 

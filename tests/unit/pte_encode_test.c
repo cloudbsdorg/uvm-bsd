@@ -2,7 +2,7 @@
  * Copyright (c) 2026 REVYTECH, Inc.
  * SPDX-License-Identifier: BSD-2-Clause
  *
- * pte_encode_test.c - the page table entry encoders of sys/uvm_pte.h
+ * pte_encode_test.c - the page table entry encoders of sys/nvidia/page_tree/uvm_pte.h
  * produce the bit patterns of uvm-spec r1, 05-page-tables.md sections 1.1
  * (MMU version 2) and 1.2 (MMU version 3) and the PCF table of
  * 12-hal-per-generation.md section 7, and the geometry helpers give the
@@ -13,7 +13,7 @@
 
 #include <stdio.h>
 
-#include "uvm_pte.h"
+#include "nvidia/page_tree/uvm_pte.h"
 
 static int fails;
 
