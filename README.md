@@ -83,9 +83,9 @@ Locking, memory and logging (Track #2295):
 | `sys/linux/uvm_linux.c` | `nvidia-uvm-linux.ko`, the optional Linux ioctl bridge (Linuxulator side) |
 | `tests/ko_native_test.sh` | `nvidia-uvm.ko` declares and imports nothing from the Linux layer or LinuxKPI; the bridge is the negative control |
 | `sys/uvm_ioctl.c` | dispatcher, fd state machine, one handler per request |
-| `sys/uvm_va_space.c` | VA spaces, ranges, GPU/GPU-VA-space/channel registration, external mappings, semaphore pools |
+| `sys/va_space/` | VA spaces, one concern per file: `uvm_va_space.c` (lifetime and destroy), `uvm_va_space_range.c` (range creation, request checks, destroy, free, validate), `uvm_va_space_group.c` (range groups), `uvm_va_space_gpu.c` (GPU registration and the processor UUID table), `uvm_va_space_gpu_va_space.c` (GPU VA spaces), `uvm_va_space_mm.c` (bound memory map), `uvm_va_space_channel.c` (user channels and channel ranges), `uvm_va_space_sema.c` (semaphore pools), `uvm_va_space_managed.c` (managed ranges), `uvm_va_space_ext_mapping.c` and `uvm_va_space_ext_requests.c` (external mappings, ranges and requests), `uvm_va_space_sked.c` (dynamic-parallelism ranges); `uvm_va_space_priv.h` holds what they share |
 | `sys/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
-| `sys/uvm_channel.c` | pushbuffer, channels, pushes, trackers |
+| `sys/uvm_channel*.c` | the channel manager (`uvm_channel.c`), pushes (`uvm_channel_push.c`), trackers (`uvm_channel_tracker.c`), tracking semaphores and pushbuffer slots (`uvm_channel_progress.c`), the staged initialisation probes (`uvm_channel_probe.c`) and the debug_push diagnostics (`uvm_channel_debug.c`); `uvm_channel_priv.h` holds what they share |
 | `sys/uvm_page_tree.c` | page trees written by the copy engine |
 | `sys/uvm_faults.c` | fault buffers, interrupt control, top and bottom halves |
 | `sys/uvm_mmap.c` | mmap (semaphore pools) |

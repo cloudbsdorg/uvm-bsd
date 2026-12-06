@@ -97,3 +97,29 @@
   inside the directory it scans, so sys/.gitignore repeats the patterns.
 - sh tests/run_unit_tests.sh passes (exit 0). Module builds with -Werror against /usr/src/sys (aarch64,
   FreeBSD 16.0-CURRENT). No kldload, no reboot.
+
+## 2026-12-06 (uvm-domain-layout: split big files, sys/nvidia/ backend, HAL generation registry)
+Work order (the F6 brief of the domain-layout audit); every step is behaviour preserving and its own commit.
+- Rules in force. domain-layout: framework / domain / platform in that order; the framework holds no vendor, product
+  or erratum name; platform data sits in its own directory, one file per domain, one registration point (a linker
+  set) and one build line outside it; one concern per file, a file that needs a second section comment is two
+  files (budget 500 lines per .c, 400 per .h); every move keeps the case names, user-visible strings and
+  `nm --defined-only` symbols, differences listed old -> new.  named-values: an enum for codes, states and
+  modes, a named constant for widths, masks, shifts, limits and sizes, tables with designated initializers, no
+  erratum or ticket numbers as identifiers.
+- Steps. (1) split sys/uvm_va_space.c into sys/va_space/ and sys/uvm_channel.c into sys/uvm_channel*.c.
+  (2) move the NVIDIA backend files under sys/nvidia/ (channel, faults, page_tree, ioctl, gpu, hal).
+  (3) split uvm_hal_methods.h into hal/*.h; the generation table becomes sys/nvidia/chips/<generation>/generation.c
+  registered through a linker set.  (4) named field masks in uvm_pte.h.  (5) a made-up fixture generation
+  registered from the tests only, in its own commit.  (6) every header on the README map; the frame buffer
+  rules and the arm64 doorbell barrier get platform homes.
+- Checks after each step (the gate of this work): build with base LLD (`make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld`
+  in sys/, `readelf -p .comment sys/nvidia-uvm.ko` must say "Linker: LLD"); `nm --defined-only` names equal the
+  baseline except listed ones; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh` all ok (709 at baseline);
+  `sh tests/amd64_cross_check.sh /usr/src/sys` all ok.  The module is never loaded.
+- Local tooling kept outside the repository (not part of the commit): the baseline (nm names, unit output, HAL table
+  dump) and the script that cuts a file along line ranges live under ~/work/gb10/tmp/uvm-layout/.
+- Done: step 1 built and tested (nm differs only by 14 new local symbols of formerly inlined statics, listed in the
+  commit message).
+Resume: stage with `git add -A`, run `PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout review-and-record`
+(background, then `review-and-record --wait uvm-layout`), commit step 1; then start step 2.

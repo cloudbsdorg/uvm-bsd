@@ -90,14 +90,16 @@ check_tree() {
 }
 
 rc=0
-out=$(check_tree "$REPO/sys")
+FLAT=$T/flat
+pin_flat "$REPO/sys" "$FLAT"
+out=$(check_tree "$FLAT")
 if [ -z "$out" ]; then echo "ok   call sites of the client ownership check"; else echo "FAIL call sites:"; echo "$out"; rc=1; fi
 
 plant() {	# plant <name> <file> <sed>
 	mkdir -p "$T/p-$1"
-	cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-$1/"
-	sed -e "$3" "$REPO/sys/$2" > "$T/p-$1/$2"
-	if cmp -s "$REPO/sys/$2" "$T/p-$1/$2"; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
+	pin_flat "$REPO/sys" "$T/p-$1/"
+	sed -e "$3" "$FLAT/$2" > "$T/p-$1/$2"
+	if cmp -s "$FLAT/$2" "$T/p-$1/$2"; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
 plant no-check-register-gpu uvm_ioctl.c 's/UVM_OWNER_REGISTER_GPU, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
@@ -113,7 +115,7 @@ plant ignore-status uvm_ioctl.c '/status = uvm_client_hold(td, UVM_OWNER_REGISTE
 plant no-release-first-handler uvm_ioctl.c '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
 # the hold moved after the work in one handler: swap the two statements
 mkdir -p "$T/p-moved-after"
-cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-moved-after/"
+pin_flat "$REPO/sys" "$T/p-moved-after/"
 if python3 -I - "$T/p-moved-after/uvm_ioctl.c" <<'PY'
 import re, sys
 p = sys.argv[1]
@@ -131,7 +133,7 @@ else
 fi
 append_plant() {	# append_plant <name> <file> <text>
 	mkdir -p "$T/p-$1"
-	cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-$1/"
+	pin_flat "$REPO/sys" "$T/p-$1/"
 	printf '%s\n' "$3" >> "$T/p-$1/$2"
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
@@ -139,7 +141,7 @@ append_plant unlisted-request nvidia_uvm_ioctl.h 'typedef struct {
 	NvS32 rmCtrlFd;
 	NV_STATUS rmStatus;
 } UVM_NEW_THING_PARAMS;'
-append_plant new-consumer-assign uvm_va_space.c 'NV_STATUS
+append_plant new-consumer-assign uvm_va_space_range.c 'NV_STATUS
 uvm_new_assign(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 {
 	UvmGpuClientInfo client;
@@ -147,7 +149,7 @@ uvm_new_assign(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 	client.hClient = p->hClient;
 	return (nvUvmInterfaceGetGpuInfo(gpu, &client));
 }'
-append_plant new-consumer uvm_va_space.c 'NV_STATUS
+append_plant new-consumer uvm_va_space_range.c 'NV_STATUS
 uvm_new_path(struct uvm_gpu *gpu, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *p)
 {
 	return (nvUvmInterfaceDupMemory(gpu->rm_device, p->hClient, p->hMemory, 0, 0));
@@ -378,9 +380,9 @@ sed -e 's/\\"refusal\\"/\\"refused_x\\"/' "$REPO/tests/ioctl/uvm_owner_probe.c" 
 if [ -z "$(boot_pins "$BOOT" "$T/probe.mut3")" ]; then echo "FAIL plant probe-no-refusal-field stays green"; rc=1; else echo "ok   plant probe-no-refusal-field is red"; fi
 
 # the version pins the man page promises: a live MODULE_DEPEND on exactly version 2 (uvm_main.c; nvidia.ko's MODULE_VERSION is pinned in nvidia-gb10-freebsd tests/client_owner_test.sh)
-mkdir -p "$T/p-depend-1"; cp "$REPO"/sys/*.c "$REPO"/sys/*.h "$T/p-depend-1/"
-sed -e 's/MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);/MODULE_DEPEND(nvidia_uvm, nvidia, 1, 1, 1);/' "$REPO/sys/uvm_main.c" > "$T/p-depend-1/uvm_main.c"
-if cmp -s "$REPO/sys/uvm_main.c" "$T/p-depend-1/uvm_main.c"; then echo "FAIL plant module-depend-version-1 changed nothing"; rc=1
+mkdir -p "$T/p-depend-1"; pin_flat "$REPO/sys" "$T/p-depend-1/"
+sed -e 's/MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);/MODULE_DEPEND(nvidia_uvm, nvidia, 1, 1, 1);/' "$FLAT/uvm_main.c" > "$T/p-depend-1/uvm_main.c"
+if cmp -s "$FLAT/uvm_main.c" "$T/p-depend-1/uvm_main.c"; then echo "FAIL plant module-depend-version-1 changed nothing"; rc=1
 elif [ -z "$(check_tree "$T/p-depend-1")" ]; then echo "FAIL plant module-depend-version-1 stays green"; rc=1; else echo "ok   plant module-depend-version-1 is red"; fi
 
 # the man page says what a load failure looks like against an older nvidia.ko
@@ -396,8 +398,8 @@ fi
 # the rule itself: the pure test must go red on a weakened rule
 model_plant() {	# model_plant <name> <sed>
 	mkdir -p "$T/m-$1"
-	sed -e "$2" "$REPO/sys/uvm_client_owner.h" > "$T/m-$1/uvm_client_owner.h"
-	if cmp -s "$REPO/sys/uvm_client_owner.h" "$T/m-$1/uvm_client_owner.h"; then echo "FAIL plant $1 did not change the header"; rc=1; return; fi
+	sed -e "$2" "$FLAT/uvm_client_owner.h" > "$T/m-$1/uvm_client_owner.h"
+	if cmp -s "$FLAT/uvm_client_owner.h" "$T/m-$1/uvm_client_owner.h"; then echo "FAIL plant $1 did not change the header"; rc=1; return; fi
 	if ! cc -std=c11 -Wall -Wextra -I "$T/m-$1" -I "$REPO/sys" -o "$T/m-$1/t" "$REPO/tests/unit/client_owner_test.c" 2>"$T/m-$1/err"; then
 		echo "FAIL plant $1 does not compile: $(head -3 "$T/m-$1/err")"; rc=1; return
 	fi

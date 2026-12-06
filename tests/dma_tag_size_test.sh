@@ -82,7 +82,8 @@ pin_dma() {
 	# the request is never rewritten before it is used
 	! printf '%s\n' "$_b" | grep -Eq '(^|[^=!<>])[[:space:]]bytes[[:space:]]*=[^=]'
 }
-pin_dma "$SYS" || { echo "FAIL pin dma does not hold on $SYS"; rc=1; }
+pin_flat "$SYS" "$T/view"
+pin_dma "$T/view" || { echo "FAIL pin dma does not hold on $SYS"; rc=1; }
 
 # planted defects
 pin_mutate "tag back to 64 MiB" pin_dma uvm_gpu.c 's|NULL, NULL, UVM_GPU_DMA_MAXSIZE, 1, UVM_GPU_DMA_MAXSIZE, 0,|NULL, NULL, 64u << 20, 1, 64u << 20, 0,|'

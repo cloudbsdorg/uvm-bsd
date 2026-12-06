@@ -26,8 +26,8 @@ trap 'rm -rf "$PIN_TMP"' EXIT HUP INT QUIT TERM
 PIN_N=0
 rc=0
 S=$SYS
-# the Linux bridge lives in sys/linux; the pins read it through a flat view of the tree
-[ -f "$SYS/uvm_linux.c" ] || { PIN_VIEW=$PIN_TMP/view; mkdir -p "$PIN_VIEW" && cp "$SYS"/*.c "$SYS"/*.h "$SYS"/linux/*.c "$PIN_VIEW"/ && S=$PIN_VIEW; }
+# the sources live in subdirectories by domain (the Linux bridge in sys/linux); the pins read them through a flat view of the tree
+[ -f "$SYS/uvm_linux.c" ] || { PIN_VIEW=$PIN_TMP/view; pin_flat "$SYS" "$PIN_VIEW" && S=$PIN_VIEW; }
 fail() { echo "FAIL $*"; rc=1; return 1; }
 
 pin_giant() {
@@ -65,11 +65,12 @@ pin_intr() {
 
 pin_split() {
 	# split_part is the only caller that passes false; every other caller passes true
-	_b=$(pin_fn "$1/uvm_va_space.c" uvm_ext_mapping_split_part)
+	_b=$(pin_fn "$1/uvm_va_space_ext_mapping.c" uvm_ext_mapping_split_part)
 	pin_dead "$_b" || return 1
 	pin_has "$_b" 'uvm_pt_range_vec_init\(gvas->tree, p->start, end - start \+ 1, m->ptes.page_size, false, &p->ptes\)' || return 1
-	_all=$(pin_strip "$1/uvm_va_space.c" | grep -c 'uvm_pt_range_vec_init(')
-	_true=$(pin_strip "$1/uvm_va_space.c" | grep -c 'uvm_pt_range_vec_init(.*, true, &')
+	# the VA space is several files (uvm_va_space*.c): every caller of the vector init in all of them
+	_all=$(for _f in "$1"/uvm_va_space*.c; do pin_strip "$_f"; done | grep -c 'uvm_pt_range_vec_init(')
+	_true=$(for _f in "$1"/uvm_va_space*.c; do pin_strip "$_f"; done | grep -c 'uvm_pt_range_vec_init(.*, true, &')
 	[ "$_all" -eq 6 ] && [ "$_true" -eq 5 ]
 }
 
@@ -106,8 +107,8 @@ pin_mutate "yield: signal never reported" pin_yields uvm_page_tree.c 's,return (
 pin_mutate "intr: build result dropped" pin_intr uvm_page_tree.c 's,status = uvm_pt_vec_build(,(void)uvm_pt_vec_build(,'
 pin_mutate "intr: intr forced off" pin_intr uvm_page_tree.c 's|table_span, intr, &n|table_span, false, \&n|'
 pin_mutate "intr: glue ignores intr" pin_intr uvm_page_tree.c 's,uvm_pt_yield(intr),uvm_pt_yield(false),'
-pin_mutate "split: split_part interruptible" pin_split uvm_va_space.c 's|m->ptes.page_size, false, &p->ptes|m->ptes.page_size, true, \&p->ptes|'
-pin_mutate "split: another caller not interruptible" pin_split uvm_va_space.c 's|UVM_PAGE_SIZE_64K, true, &m->ptes|UVM_PAGE_SIZE_64K, false, \&m->ptes|'
+pin_mutate "split: split_part interruptible" pin_split uvm_va_space_ext_mapping.c 's|m->ptes.page_size, false, &p->ptes|m->ptes.page_size, true, \&p->ptes|'
+pin_mutate "split: another caller not interruptible" pin_split uvm_va_space_ext_requests.c 's|UVM_PAGE_SIZE_64K, true, &m->ptes|UVM_PAGE_SIZE_64K, false, \&m->ptes|'
 pin_mutate "logs: limiter replaced by if (1)" pin_logs uvm.h 's|if (uvm_ratelimit_ok(&__slowtv, &__slowint, &__slownow))|if (1)|'
 pin_mutate "logs: zero interval" pin_logs uvm.h 's|{ UVM_LOG_SLOW_SECS, 0 }|{ 0, 0 }|'
 pin_mutate "logs: UUID message unlimited" pin_logs uvm_gpu.c 's,uvm_log_slow("GPU lookup,uvm_log("GPU lookup,'

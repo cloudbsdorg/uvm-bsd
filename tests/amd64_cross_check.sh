@@ -45,7 +45,8 @@ CFLAGS="-target x86_64-unknown-freebsd16.0 -O2 -pipe -fno-strict-aliasing -Werro
 -Wno-error=shift-negative-value -Wno-address-of-packed-member -Wno-format-zero-length"
 
 rc=0
-for src in "$REPO"/sys/uvm_*.c "$REPO"/sys/core/*.c "$REPO"/sys/linux/*.c; do
+# every module source of the tree, in whatever directory its domain put it
+for src in $(find "$REPO/sys" -name '*.c' | sort); do
 	# shellcheck disable=SC2086
 	if cc $CFLAGS -fsyntax-only "$src" 2> "$T/err"; then
 		echo "ok   amd64: $(basename "$src")"

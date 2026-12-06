@@ -33,13 +33,28 @@ pin_dead() {
 	! printf '%s\n' "$1" | grep -Eq -- 'if \((0|1|false|true)\b|\(0 &&|\|\| 1\b|^#[[:space:]]*if[[:space:]]+[01]\b'
 }
 
+# pin_flat SRCDIR DESTDIR: every .c and .h file under SRCDIR (the module sources live in subdirectories by
+# domain) copied flat into DESTDIR.  The pins name a file, not its directory, so a file may move between
+# directories of the tree without its pins changing.  A basename that exists twice is an error (the view would
+# silently keep one of the two); the headers a module build generates are not sources and are left out.
+pin_flat() {
+	mkdir -p "$2" || return 1
+	find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -name '*_if*.h' ! -name 'opt_*.h' | while read -r _f; do
+		if [ -e "$2/$(basename "$_f")" ]; then
+			echo "pin_flat: $(basename "$_f") exists twice under $1 (second copy: $_f)" >&2
+			exit 1
+		fi
+		cp "$_f" "$2"/ || exit 1
+	done
+}
+
 # mutation self-test: pin_mutate NAME PIN_FN FILE SED_EXPR  (PIN_FN takes the sys directory)
 #   copies $SYS to a scratch directory, applies the sed expression to FILE
 #   there, and requires the pin function to fail.
 pin_mutate() {
 	_name=$1; _fn=$2; _file=$3; _expr=$4
 	_d=$PIN_TMP/m.$$.$PIN_N; PIN_N=$((PIN_N + 1))
-	mkdir -p "$_d" && cp "$SYS"/*.c "$SYS"/*.h "$_d"/ && { [ ! -d "$SYS/linux" ] || cp "$SYS"/linux/*.c "$_d"/; }
+	pin_flat "$SYS" "$_d"
 	if ! sed -e "$_expr" "$_d/$_file" > "$_d/$_file.new" || cmp -s "$_d/$_file" "$_d/$_file.new"; then
 		echo "FAIL self-test $_name: the mutation changed nothing"; rc=1; return
 	fi
