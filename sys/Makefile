@@ -14,6 +14,13 @@ SRCS=	uvm_main.c uvm_ioctl.c uvm_gpu.c uvm_channel.c uvm_backend_nvidia.c \
 	uvm_page_tree.c uvm_faults.c uvm_mmap.c \
 	uvm_core_range.c uvm_core_group.c uvm_core_device.c
 SRCS+=	uvm_channel_debug.c uvm_channel_tracker.c uvm_channel_progress.c uvm_channel_push.c uvm_channel_probe.c
+# the HAL generations: one directory per generation in nvidia/chips/, each registering in a linker set; a new
+# generation is a new directory and one more word here
+CHIPS=	ga10x ad10x gh100 gb100 gb20x
+.for chip in ${CHIPS}
+SRCS+=	${chip}_generation.c
+.PATH: ${.CURDIR}/nvidia/chips/${chip}
+.endfor
 SRCS+=	uvm_va_space.c uvm_va_space_range.c uvm_va_space_group.c uvm_va_space_gpu.c uvm_va_space_mm.c \
 	uvm_va_space_channel.c uvm_va_space_sema.c uvm_va_space_managed.c uvm_va_space_ext_mapping.c \
 	uvm_va_space_ext_requests.c uvm_va_space_sked.c uvm_va_space_gpu_va_space.c

@@ -76,7 +76,8 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/ioctl/nvidia_uvm_ioctl.h` | the user ABI (request numbers, parameter structures, status codes), usable from userland |
 | `sys/nvidia/ioctl/nvidia_uvm_status.h` | the `NV_STATUS` table and the status-to-errno translation |
 | `sys/nvidia/gpu/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` (entry points, shared structures, callback table) |
-| `sys/nvidia/hal/uvm_hal_methods.h` | pure encoders: method stream, GPFIFO entries, fault entries, the generation table |
+| `sys/nvidia/hal/uvm_hal_methods.h` | the HAL headers in one include: `uvm_hal_regs.h` (constants and shared types), `uvm_hal_host.h`, `uvm_hal_ce.h`, `uvm_hal_entries.h` (GPFIFO and fault entries) and `uvm_hal_generation.h` (the generation description and its registry) |
+| `sys/nvidia/chips/<generation>/` | one directory per GPU generation (`ga10x`, `ad10x`, `gh100`, `gb100`, `gb20x`): `<generation>_generation.c` registers its description in the generation linker set and `uvm_<generation>.h` names its architecture id, classes and engine ids; a new generation is a new directory and one word on the `CHIPS` line of `sys/Makefile` |
 | `sys/nvidia/page_tree/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
 | `sys/uvm.h` | internal types and the lock order |
 | `sys/uvm_main.c` | module, device nodes, RM session and callbacks, tunables |

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "nvidia/hal/uvm_hal_methods.h"
+#include "nvidia/chips/gb20x/uvm_gb20x.h"
 
 static int fails;
 
@@ -227,13 +228,13 @@ main(void)
 		CHECK(f.mmu_engine_id == 0x45 && f.fault_type == 2 && f.client_id == 0x18 &&
 		    f.access_type == 2 && f.client_type == UVM_FAULT_CLIENT_HUB && f.gpc_id == 3,
 		    "fields");
-		CHECK(uvm_hal_blackwell_engine_type(0x45) == UVM_MMU_ENGINE_CE, "Blackwell 65..84 is CE");
-		CHECK(uvm_hal_blackwell_engine_type(85) == UVM_MMU_ENGINE_HOST &&
-		    uvm_hal_blackwell_engine_type(129) == UVM_MMU_ENGINE_HOST, "Blackwell 85..129 is HOST");
-		CHECK(uvm_hal_blackwell_engine_type(384) == UVM_MMU_ENGINE_GRAPHICS &&
-		    uvm_hal_blackwell_engine_type(400) == UVM_MMU_ENGINE_GRAPHICS, "graphics base 384");
-		CHECK(uvm_hal_blackwell_engine_type(256) == UVM_MMU_ENGINE_BAR1 &&
-		    uvm_hal_blackwell_engine_type(320) == UVM_MMU_ENGINE_BAR2, "BAR1/BAR2");
+		CHECK(uvm_hal_gb20x_engine_type(0x45) == UVM_MMU_ENGINE_CE, "Blackwell 65..84 is CE");
+		CHECK(uvm_hal_gb20x_engine_type(85) == UVM_MMU_ENGINE_HOST &&
+		    uvm_hal_gb20x_engine_type(129) == UVM_MMU_ENGINE_HOST, "Blackwell 85..129 is HOST");
+		CHECK(uvm_hal_gb20x_engine_type(384) == UVM_MMU_ENGINE_GRAPHICS &&
+		    uvm_hal_gb20x_engine_type(400) == UVM_MMU_ENGINE_GRAPHICS, "graphics base 384");
+		CHECK(uvm_hal_gb20x_engine_type(256) == UVM_MMU_ENGINE_BAR1 &&
+		    uvm_hal_gb20x_engine_type(320) == UVM_MMU_ENGINE_BAR2, "BAR1/BAR2");
 		/* GET/PUT registers: PTR 19:0, bits 30/31 getptr-corrupted and overflow */
 		CHECK(uvm_fault_buffer_get_ptr(0xC00FFFFFu) == 0xFFFFF && uvm_fault_buffer_get_overflow(0x80000000u) &&
 		    uvm_fault_buffer_get_write(5) == ((1u << 30) | (1u << 31) | 5u), "GET register fields");
@@ -241,6 +242,22 @@ main(void)
 		CHECK(uvm_canonical_address(0x0000800000000000ULL, 48) == 0xFFFF800000000000ULL &&
 		    uvm_canonical_address(0x00007FFFFFFFF000ULL, 48) == 0x00007FFFFFFFF000ULL,
 		    "canonical address");
+	}
+
+	/* the registry: no generation is registered twice, and a missing generation is not a crash */
+	{
+		const struct uvm_hal_generation **a, **b;
+		int seen = 0, dup = 0;
+
+		UVM_HAL_GENERATION_FOREACH(a) {
+			seen++;
+			UVM_HAL_GENERATION_FOREACH(b)
+				if (a != b && (*a)->arch == (*b)->arch)
+					dup++;
+		}
+		CHECK(seen == 5 && dup == 0, "the registry holds 5 generations with distinct architecture ids (%d, %d)",
+		    seen, dup);
+		CHECK(uvm_hal_engine_type(NULL, 70) == UVM_MMU_ENGINE_UNKNOWN, "no generation: engine type unknown");
 	}
 
 	/* 12 section 1: generation selection */

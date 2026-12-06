@@ -125,8 +125,15 @@ Work order (the F6 brief of the domain-layout audit); every step is behaviour pr
   "nvidia/<dir>/<file>", pin_flat hardened with pin_flat_or_die, the debug counter kept static behind
   uvm_debug_push_done): built and tested.  nm against the baseline: 14 new local symbols (formerly inlined statics),
   1 new function uvm_debug_push_done, no symbol removed; the variable uvm_debug_pushes_logged keeps its name.
-Resume: step 3.  Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for
-"Linker: LLD" in `readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
+- Step 3 (HAL): uvm_hal_methods.h is now an umbrella over sys/nvidia/hal/uvm_hal_{regs,host,ce,entries,generation}.h;
+  the generation table is five registrations, sys/nvidia/chips/<generation>/<generation>_generation.c (the file name
+  carries the generation because the module build keeps every object in one directory; uvm_<generation>.h names its ids), found through the linker set
+  uvm_hal_generations; mmu version, VA limits, cancel width and every class and engine id are named.  A dump of the
+  table (name, arch, classes, MMU, VA sizes, cancel width, flags, engine id ranges), sorted by arch, equals the baseline.
+Resume: step 4 (named field masks in sys/nvidia/page_tree/uvm_pte.h), then step 5 (fixture generation from the tests,
+own commit), then step 6 (README map complete, frame buffer rules and the arm64 doorbell barrier to platform homes).
+Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for "Linker: LLD" in
+`readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
 `sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then
 `PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout-N review-and-record` and afterwards
 `review-and-record --wait uvm-layout-N` (the same tag), two rounds at most per commit.

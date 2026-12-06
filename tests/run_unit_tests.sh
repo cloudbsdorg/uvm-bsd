@@ -26,6 +26,8 @@ for src in "$REPO"/tests/unit/*_test.c; do
 	core_range_test|managed_state_test)	extra="$REPO/sys/core/uvm_core_range.c" ;;
 	core_group_test)	extra="$REPO/sys/core/uvm_core_group.c" ;;
 	core_device_test)	extra="$REPO/sys/core/uvm_core_device.c -lpthread" ;;
+	# the generation registry is a linker set: link the generation files the test looks up
+	hal_encode_test)	extra=$(ls "$REPO"/sys/nvidia/chips/*/*_generation.c) ;;
 	esac
 	# shellcheck disable=SC2086
 	if ! cc -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -I "$REPO/tests/ioctl" -o "$T/$name" "$src" $extra; then
@@ -64,6 +66,17 @@ else
 	echo "FAIL uvm_ioctl_test does not compile"
 	rc=1
 fi
+# the generations the module is built with (the CHIPS line of sys/Makefile) are the generation directories of the tree:
+# the unit tests link every directory, so a directory missing from the line would pass here and be absent from the module
+chips_line=$(sed -n 's/^CHIPS=[[:space:]]*//p' "$REPO/sys/Makefile" | tr ' ' '\n' | sed '/^$/d' | sort)
+chips_dirs=$(ls "$REPO/sys/nvidia/chips" | sort)
+if [ -n "$chips_line" ] && [ "$chips_line" = "$chips_dirs" ]; then
+	echo "ok   the CHIPS line of sys/Makefile names every directory of sys/nvidia/chips"
+else
+	echo "FAIL the CHIPS line of sys/Makefile ($(echo $chips_line)) differs from the directories of sys/nvidia/chips ($(echo $chips_dirs))"
+	rc=1
+fi
+
 # the pure rules only protect the module if the kernel code calls them: a
 # removed call leaves the userland tests green, so pin the call sites
 for pat in 'sys/uvm_main.c:uvm_open_admit(uvm.unloading)' 'sys/uvm_main.c:uvm_unload_busy(' \
