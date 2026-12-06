@@ -8,6 +8,22 @@
 #ifndef UVM_PAGE_TREE_PRIV_H
 #define UVM_PAGE_TREE_PRIV_H
 
+/*
+ * Phase-1 shape: every table lives in system memory (the spec's
+ * `uvm_page_table_location` fallback), allocated through the GPU's DMA tag
+ * so the entries hold bus addresses, and every table is written by the copy
+ * engine, never by the CPU: a new table is zeroed by a CE memset, PTEs
+ * arrive as inline pushbuffer data copied to the table, and each write ends
+ * with a system membar and a TLB invalidate (04 section 1.5).  Tables are
+ * one 4K DMA page each, whatever their size (a 64K-page PTE table is 256
+ * bytes; the rest of its page is unused), which keeps one allocation shape.
+ *
+ * Reference counts: a table holds one reference per child table and per
+ * PTE range handed out; when the last goes, the parent's entry is written
+ * invalid, the TLB is invalidated at the parent's level, and the memory is
+ * freed after that push completes.
+ */
+
 #include "uvm.h"
 
 static inline uvm_aperture_t

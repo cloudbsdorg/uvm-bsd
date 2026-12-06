@@ -13,7 +13,7 @@ describer's question-and-answer loop (`uvm-qa/QUESTIONS.md`, Q-006 onward).
 | Layer | Directory | Knows about | May include |
 |---|---|---|---|
 | core | `sys/core/` | processes and their address spaces, VA ranges and their types, residency and migration policy, the fault-service queue on the FreeBSD VM system, device-memory accounting, work trackers as opaque handles | FreeBSD headers and `sys/core/*.h` only; never a vendor header |
-| backend | `sys/nvidia/` | the `/dev/nvidia-uvm` ioctl ABI libcuda expects, the RM kernel interface of `nvidia.ko`, the Blackwell (and later) HAL: method encoders, page-table formats, fault-buffer formats, channels and pushbuffers | the core's headers and its own vendor headers |
+| backend | `sys/nvidia/` | the `/dev/nvidia-uvm` ioctl ABI libcuda expects, the RM kernel interface of `nvidia.ko`, the HAL of the generations under `sys/nvidia/chips/`: method encoders, page-table formats, fault-buffer formats, channels and pushbuffers | the core's headers and its own vendor headers |
 
 The core never names a GPU vendor.  A "device" is a core object with an id
 (processor ids 1..256; 0 is the CPU), a set of capabilities the backend

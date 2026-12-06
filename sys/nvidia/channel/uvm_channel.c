@@ -10,8 +10,8 @@
 
 /*
  * uvm_channel_init_push - the channel's first work: the pushbuffer segment
- * base control entry (Hopper and Blackwell), then SET_OBJECT of the copy
- * class on subchannel 0 and of the software class on subchannel 5 (04
+ * base control entry (where the generation's description sets needs_pb_segment_base), then SET_OBJECT of the
+ * copy class on subchannel 0 and of the software class on subchannel 5 (04
  * section 1.1).  With hw.nvidia_uvm.ce_bind_subch4 the copy class is also
  * bound on subchannel 4, where every copy-engine method is issued (Q-008).
  */

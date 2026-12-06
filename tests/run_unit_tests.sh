@@ -80,21 +80,29 @@ fi
 # domain layout (skills/domain-layout): the module code outside sys/nvidia/platform names no platform and no CPU
 # architecture; the GB10 specifics live in sys/nvidia/platform/gb10 and the architecture hooks in
 # sys/nvidia/platform/<arch>.  The check has a control: a planted file with each word must be found.
-layout_hits() {	# layout_hits <dir>: lines naming a platform or a CPU architecture, the platform directory excluded
-	# excluded: the platform directory, the Linux bridge (its own module), the headers a module build generates
-	find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -path '*/nvidia/platform/*' ! -path '*/sys/linux/*' ! -name '*_if.h' ! -name 'vnode_if*.h' ! -name 'opt_*.h' \
-	    -exec grep -nEi 'gb10($|[^0-9])|gb20b|__aarch64__|__amd64__|__x86_64__' {} + | grep -v 'nvidia-gb10-freebsd'
+LAYOUT_WORDS='gb10($|[^0-9])|gb20b|ga10x|ad10x|gh100|gb100|gb20x|(^|[^[:alnum:]])(hopper|blackwell|ampere|volta|pascal|turing)([^[:alnum:]]|$)|__aarch64__|__amd64__|__x86_64__|__i386__|__riscv|__arm__|__powerpc'
+layout_hits() {	# layout_hits <dir>: lines naming a platform, a GPU generation or a CPU architecture
+	[ -n "$(find "$1" -type f -name '*.c' | head -1)" ] || { echo "layout_hits: no source under $1"; return; }
+	# excluded: the platform and chip directories (their business), the Linux bridge (its own module), the headers a
+	# module build generates
+	find "$1" -type f \( -name '*.c' -o -name '*.h' \) ! -path '*/nvidia/platform/*' ! -path '*/nvidia/chips/*' ! -path '*/sys/linux/*' \
+	    ! -name '*_if.h' ! -name 'vnode_if*.h' ! -name 'opt_*.h' \
+	    -exec grep -nEi "$LAYOUT_WORDS" {} +
 }
-# the control: one planted file per word, each must be found on its own
+# the control: one planted file per word, each must be found on its own; an empty tree must be reported, not read as clean
 layout_ok=1
 mkdir -p "$T/layout-plant"
-for word in __aarch64__ __amd64__ __x86_64__ GB10 GB20B; do
+for word in __aarch64__ __amd64__ __x86_64__ __i386__ __riscv GB10 GB20B GB20x Hopper Blackwell Ampere; do
 	rm -f "$T/layout-plant"/*.c
 	printf '%s\n' "/* $word */" > "$T/layout-plant/x.c"
 	[ -n "$(layout_hits "$T/layout-plant")" ] || { echo "FAIL the layout check does not find $word"; layout_ok=0; rc=1; }
 done
+printf '%s\n' "/* capturing structuring voltage amperes shopper */" > "$T/layout-plant/x.c"
+[ -z "$(layout_hits "$T/layout-plant")" ] || { echo "FAIL the layout check flags ordinary words (capturing, voltage, shopper)"; layout_ok=0; rc=1; }
+mkdir -p "$T/layout-empty"
+[ -n "$(layout_hits "$T/layout-empty")" ] || { echo "FAIL the layout check reads an empty tree as clean"; layout_ok=0; rc=1; }
 if [ "$layout_ok" = 1 ] && [ -z "$(layout_hits "$REPO/sys")" ]; then
-	echo "ok   no platform or CPU architecture is named outside sys/nvidia/platform (and each planted word is found)"
+	echo "ok   no platform, GPU generation or CPU architecture is named outside sys/nvidia/platform and sys/nvidia/chips (and each planted word is found)"
 else
 	[ "$layout_ok" = 1 ] && echo "FAIL a platform or CPU architecture is named outside sys/nvidia/platform:" && layout_hits "$REPO/sys" | head -5
 	rc=1

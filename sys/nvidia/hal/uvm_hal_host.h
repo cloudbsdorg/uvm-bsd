@@ -135,8 +135,8 @@ uvm_host_pdb_d(const struct uvm_pdb *pdb)
 /*
  * TLB invalidate all entries of one PDB down from `depth` (0 = root).  The
  * system membar is folded into the invalidate (sysmembar bit); any membar
- * asks for a global acknowledgement.  On Blackwell no standalone membar
- * follows (12 section 3).
+ * asks for a global acknowledgement.  With the host class this implementation drives, no
+ * standalone membar follows (12 section 3).
  */
 static inline size_t
 uvm_host_tlb_invalidate_all(uint32_t *w, const struct uvm_pdb *pdb, uint32_t depth,
@@ -211,7 +211,7 @@ uvm_host_replay_faults(uint32_t *w, uvm_replay_t replay)
 /*
  * cancel the faults of one MMU engine at one 4K page: REPLAY field 5
  * (CANCEL_VA_GLOBAL), access type in the level field, the engine id in
- * MEM_OP_A (9 bits on Hopper and Blackwell, 7 on Volta through Ada).
+ * MEM_OP_A (9 bits with MMU version 3, 7 with version 2).
  */
 static inline size_t
 uvm_host_cancel_faults_va(uint32_t *w, const struct uvm_pdb *pdb, uint64_t fault_va,

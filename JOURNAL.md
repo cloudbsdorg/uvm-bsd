@@ -172,3 +172,9 @@ Resume: step (B).
   is visible outside the module.  nm names against the previous commit: three new local names (uvm_pt_child,
   uvm_pt_free_memory, uvm_pt_yield; the others were already symbols).
 Resume: step (C).
+- (C) done: no GPU generation, platform or CPU architecture name in framework code or comments (the check covers
+  Hopper, Blackwell, Ampere, Volta, Pascal, Turing, the five chip names and the CPU architecture macros outside
+  sys/nvidia/chips and sys/nvidia/platform); the gate "only GB20x is driven" is the existing capability of the chip
+  registration (`.supported` in the generation description), the refusal log no longer names a chip; the file headers
+  of uvm_gpu.c and uvm_page_tree.c, dropped by the previous split, are restored in their priv headers.
+Resume: step (D) (the three ioctl tests), then the audit.

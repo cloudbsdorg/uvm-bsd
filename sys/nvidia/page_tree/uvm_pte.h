@@ -4,8 +4,8 @@
  *
  * uvm_pte.h - GPU page table entry encoders and page-table geometry for
  * the two MMU formats of uvm-spec r1, 05-page-tables.md: version 2
- * (Pascal through Ada: 49-bit VA, four directory levels and a PTE level)
- * and version 3 (Hopper and Blackwell: 57-bit VA, five directory levels).
+ * (49-bit VA, four directory levels and a PTE level)
+ * and version 3 (57-bit VA, five directory levels).
  * Pure functions; tests/unit/pte_encode_test.c compiles them in userland.
  *
  * Depth numbering is the spec's: depth 0 is the root.  The "dual" level is
@@ -33,7 +33,7 @@ typedef enum {
 	UVM_PROT_READ_WRITE_ATOMIC = 3
 } uvm_prot_t;
 
-/* kind field: "generic memory" from Turing on; "SKED message" for dynamic parallelism */
+/* kind field: kind 6 is "generic memory", the kind of an ordinary mapping; "SKED message" for dynamic parallelism */
 #define	UVM_PTE_KIND_GENERIC	6ULL
 #define	UVM_PTE_KIND_SKED	0xFULL
 

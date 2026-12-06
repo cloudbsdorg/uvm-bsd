@@ -85,7 +85,7 @@ struct uvm_hal_generation {
 /* the registry: a linker set of pointers to the registered generations */
 SET_DECLARE(uvm_hal_generations, const struct uvm_hal_generation);
 
-/* register a generation: UVM_HAL_GENERATION_REGISTER(uvm_ga10x_generation); at file scope of its generation file */
+/* register a generation: UVM_HAL_GENERATION_REGISTER(uvm_<generation>_generation); at file scope of its generation file */
 #define	UVM_HAL_GENERATION_REGISTER(gen)	DATA_SET(uvm_hal_generations, gen)
 
 /* visit every registered generation: UVM_HAL_GENERATION_FOREACH(g) with `const struct uvm_hal_generation **g` */

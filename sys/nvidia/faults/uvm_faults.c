@@ -17,7 +17,7 @@
  * already unregistered (stale) and are dropped by the replay.  Every
  * non-replayable fault is handed to RM, which kills the channel.
  *
- * Interrupt control (06 section 2, Turing and later): enable = mask to
+ * Interrupt control (06 section 2): enable = mask to
  * enable-set; disable = mask to enable-clear then mask to the pending
  * register; after servicing = mask to pending, write barrier, rewrite GET
  * so a fault that arrived meanwhile raises a new pulse.

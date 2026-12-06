@@ -7,9 +7,9 @@
  * 12-hal-per-generation.md.  Everything in them is a function of its arguments with no kernel dependency,
  * so tests/unit/hal_encode_test.c compiles them in userland.
  *
- * Encodings are the Hopper/Blackwell ones of 04-channels-and-copy-engine.md section 1 (host class
- * 0xC96F/0xCA6F, copy class 0xC9B5/0xCAB5), the generation this implementation supports first.  Where an
- * encoding differs by generation (TLB level base, cancel engine-id width) the caller passes the generation's
+ * Encodings are those of 04-channels-and-copy-engine.md section 1 for the host and copy classes of the
+ * generation this implementation supports first (the classes are in that generation's directory under
+ * sys/nvidia/chips).  Where an encoding differs by generation (TLB level base, cancel engine-id width) the caller passes the generation's
  * value from the registry in uvm_hal_generation.h.
  *
  * Method stream words are little-endian 32-bit; each encoder writes into a caller-provided array and returns

@@ -22,7 +22,7 @@ uvm_gpu_check_info(struct uvm_gpu *gpu)
 		return (NV_ERR_NOT_SUPPORTED);
 	}
 	if (!gpu->gen->supported) {
-		uvm_log("%s: %s (arch %#x) has no HAL in this build yet; only GB20x is driven",
+		uvm_log("%s: %s (arch %#x) has no HAL in this build yet",
 		    gpu->name, gpu->gen->name, info->gpuArch);
 		return (NV_ERR_NOT_SUPPORTED);
 	}

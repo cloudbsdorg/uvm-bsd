@@ -75,7 +75,7 @@ NV_STATUS nvUvmInterfaceDupAddressSpace(uvmGpuDeviceHandle device, NvHandle hUse
  * hold keeps its own reference on fp, so the caller may drop its own at once.  Call
  * nvUvmInterfaceClientRelease exactly once per NV_OK, never after a refusal, when the
  * RM calls that use the handle are done.  Holds are per client, nest, and block nothing
- * else.  Added to nvidia.ko in nvidia-gb10-freebsd (patches/patch-zz-nvidia_client_owner_*).
+ * else.  Added to the nvidia.ko of the companion driver repository (its client owner patch).
  * An nvidia.ko without them makes nvidia-uvm.ko fail to load (undefined symbol).
  */
 struct file;
