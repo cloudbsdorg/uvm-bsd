@@ -77,7 +77,7 @@ pin_split() {
 }
 
 pin_logs() {
-	_h=$(pin_strip "$1/uvm.h")
+	_h=$(pin_strip "$1/uvm_base.h")
 	_m=$(printf '%s\n' "$_h" | awk '/define[ \t]+uvm_log_slow/ { f = 1 } f { print } f && !/\\$/ { exit }')
 	pin_dead "$_m" || return 1
 	pin_has "$_m" 'getmicrouptime\(&__slownow\)' || return 1
@@ -111,8 +111,8 @@ pin_mutate "intr: intr forced off" pin_intr uvm_page_tree.c 's|table_span, intr,
 pin_mutate "intr: glue ignores intr" pin_intr uvm_page_tree.c 's,uvm_pt_yield(intr),uvm_pt_yield(false),'
 pin_mutate "split: split_part interruptible" pin_split uvm_va_space_ext_mapping.c 's|m->ptes.page_size, false, &p->ptes|m->ptes.page_size, true, \&p->ptes|'
 pin_mutate "split: another caller not interruptible" pin_split uvm_va_space_ext_requests.c 's|UVM_PAGE_SIZE_64K, true, &m->ptes|UVM_PAGE_SIZE_64K, false, \&m->ptes|'
-pin_mutate "logs: limiter replaced by if (1)" pin_logs uvm.h 's|if (uvm_ratelimit_ok(&__slowtv, &__slowint, &__slownow))|if (1)|'
-pin_mutate "logs: zero interval" pin_logs uvm.h 's|{ UVM_LOG_SLOW_SECS, 0 }|{ 0, 0 }|'
+pin_mutate "logs: limiter replaced by if (1)" pin_logs uvm_base.h 's|if (uvm_ratelimit_ok(&__slowtv, &__slowint, &__slownow))|if (1)|'
+pin_mutate "logs: zero interval" pin_logs uvm_base.h 's|{ UVM_LOG_SLOW_SECS, 0 }|{ 0, 0 }|'
 pin_mutate "logs: UUID message unlimited" pin_logs uvm_gpu.c 's,uvm_log_slow("GPU lookup,uvm_log("GPU lookup,'
 pin_mutate "logs: not-yet message unlimited" pin_logs uvm_ioctl.c 's,uvm_log_slow("%s is not available,uvm_log("%s is not available,'
 pin_mutate "logs: rmStatus unlimited" pin_logs uvm_ioctl.c 's,uvm_log_slow("%s: rmStatus,uvm_log("%s: rmStatus,'

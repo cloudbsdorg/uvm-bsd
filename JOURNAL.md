@@ -151,3 +151,12 @@ Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.ll
 `sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then
 `PATH=$HOME/.local/bin:$PATH REVIEW_RUN_TAG=uvm-layout-N review-and-record` and afterwards
 `review-and-record --wait uvm-layout-N` (the same tag), two rounds at most per commit.
+
+## 2026-12-06 second pass (review A of 661e890: HOLD, audit not clean)
+Order: (A) split the over-budget headers uvm.h, nvidia_uvm_ioctl.h, nvidia_uvm_rm.h into parts with the old names kept as
+umbrellas; (B) split uvm_ioctl.c, uvm_page_tree.c, uvm_gpu.c; (C) no chip names in framework code (the "driven" gate
+becomes a capability of the chip registration; comments); (D) split the three over-budget tests; then the domain-layout
+audit checks 1 to 3 and 6 over the tree.  Same checks as before after each step (see above).
+- (A) done: macro set of the umbrella (cc -E -dM, 978 macros) and the sizeof/alignment dump of 74 types equal before
+  and after; nm unchanged.
+Resume: step (B).

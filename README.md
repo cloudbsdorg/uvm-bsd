@@ -73,7 +73,8 @@ Locking, memory and logging (Track #2295):
 
 | Path | What |
 |---|---|
-| `sys/uvm.h` | internal types and the lock order |
+| `sys/uvm.h` | the lock order, the module state and the umbrella of the internal type headers |
+| `sys/uvm_base.h` | the kernel includes, logging, processor ids and the GPU mask every UVM header builds on |
 | `sys/uvm_main.c` | module, device nodes, RM session and callbacks, tunables |
 | `sys/uvm_mmap.c` | mmap (semaphore pools, managed ranges) |
 | `sys/uvm_compat.h` | the interface the native module exports to a compatibility provider (the Linux bridge) |
@@ -96,13 +97,23 @@ Locking, memory and logging (Track #2295):
 | `sys/va_space/uvm_va_space_ext_requests.c` | external ranges and the map, sparse-map and unmap requests |
 | `sys/va_space/uvm_va_space_sked.c` | dynamic-parallelism ranges |
 | `sys/va_space/uvm_va_space_priv.h` | what the VA space files share |
+| `sys/va_space/uvm_va_types.h` | VA spaces, ranges, external mappings, semaphore pools and user channels |
 | `sys/nvidia/ioctl/uvm_ioctl.c` | dispatcher, fd state machine, one handler per request |
-| `sys/nvidia/ioctl/nvidia_uvm_ioctl.h` | the user ABI (request numbers, parameter structures, status codes), usable from userland |
+| `sys/nvidia/ioctl/nvidia_uvm_ioctl.h` | the user ABI in one include (the four headers below), usable from userland |
+| `sys/nvidia/ioctl/nvidia_uvm_types.h` | primitive types, enumerations, flags and the processor UUID of the user ABI |
+| `sys/nvidia/ioctl/nvidia_uvm_requests.h` | request numbers and the native FreeBSD request word |
+| `sys/nvidia/ioctl/nvidia_uvm_params_vas.h` | parameter structures: initialisation, GPU, VA space, channel, peer, range group, external range, semaphore pool |
+| `sys/nvidia/ioctl/nvidia_uvm_params_mem.h` | parameter structures: managed memory, migration, atomics, teardown, tools, access counters |
 | `sys/nvidia/ioctl/nvidia_uvm_status.h` | the `NV_STATUS` table and the status-to-errno translation |
 | `sys/nvidia/ioctl/uvm_client_owner.h` | who may name an RM client handle, pure functions |
 | `sys/nvidia/gpu/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
+| `sys/nvidia/gpu/uvm_gpu_types.h` | the GPU object, fault buffers and the backend hookup |
 | `sys/nvidia/gpu/uvm_backend_nvidia.c` | the backend registration with the core and the device ops |
-| `sys/nvidia/gpu/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` (entry points, shared structures, callback table) |
+| `sys/nvidia/gpu/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` in one include (the four headers below) |
+| `sys/nvidia/gpu/nvidia_uvm_rm_types.h` | RM handles and the GPU, address space, allocation and frame buffer structures |
+| `sys/nvidia/gpu/nvidia_uvm_rm_channel.h` | RM channel, memory and external mapping structures |
+| `sys/nvidia/gpu/nvidia_uvm_rm_fault.h` | RM fault, PMA, peer and access counter structures and the callback table |
+| `sys/nvidia/gpu/nvidia_uvm_rm_entry.h` | the nvUvmInterface* entry points nvidia.ko exports |
 | `sys/nvidia/gpu/uvm_fb_state.h` | the rules for a GPU without video memory, pure functions (no platform is named here) |
 | `sys/nvidia/channel/uvm_channel.c` | the channel manager: channel creation, copy engine choice, manager lifetime |
 | `sys/nvidia/channel/uvm_channel_push.c` | pushes: begin, inline data, end, wait |
@@ -111,8 +122,10 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/channel/uvm_channel_probe.c` | the staged initialisation probes |
 | `sys/nvidia/channel/uvm_channel_debug.c` | the `debug_push` diagnostics |
 | `sys/nvidia/channel/uvm_channel_priv.h` | what the channel files share |
+| `sys/nvidia/channel/uvm_channel_types.h` | trackers, the pushbuffer, channels and pushes |
 | `sys/nvidia/faults/uvm_faults.c` | fault buffers, interrupt control, top and bottom halves |
 | `sys/nvidia/page_tree/uvm_page_tree.c` | page trees written by the copy engine |
+| `sys/nvidia/page_tree/uvm_page_tree_types.h` | page tables, page trees and PTE ranges |
 | `sys/nvidia/page_tree/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
 | `sys/nvidia/page_tree/uvm_pte_fields.h` | the named bit fields, masks, shifts and table geometry the encoders use |
 | `sys/nvidia/page_tree/uvm_ext_pte.h` | sizing and reading the PTE buffer RM fills for an external allocation, pure functions |

@@ -39,7 +39,7 @@ trap 'rm -rf "$T"' EXIT HUP INT QUIT TERM
 # check_tree <sys dir>: prints one line per problem; no output = clean
 check_tree() {
 	sysd=$1
-	hdr=$sysd/nvidia_uvm_ioctl.h
+	hdr="$sysd/nvidia_uvm_params_vas.h $sysd/nvidia_uvm_params_mem.h"
 	own=$sysd/uvm_client_owner.h
 	ioc=$sysd/uvm_ioctl.c
 
@@ -51,7 +51,7 @@ check_tree() {
 		n = $2; sub(/;$/, "", n)
 		if (has && n ~ /_PARAMS$/) { sub(/_PARAMS$/, "", n); print "UVM_OWNER_" substr(n, 5) }
 		inside = 0
-	}' "$hdr" | sort > "$T/from_header"
+	}' $hdr | sort > "$T/from_header"
 	sed -n 's/^[[:space:]]*X(\(UVM_OWNER_[A-Z0-9_]*\)).*/\1/p' "$own" | sort > "$T/from_list"
 	diff "$T/from_header" "$T/from_list" > "$T/d1" || sed 's/^/rmCtrlFd structs vs UVM_OWNER_REQUESTS: /' "$T/d1"
 
@@ -137,7 +137,7 @@ append_plant() {	# append_plant <name> <file> <text>
 	printf '%s\n' "$3" >> "$T/p-$1/$2"
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
-append_plant unlisted-request nvidia_uvm_ioctl.h 'typedef struct {
+append_plant unlisted-request nvidia_uvm_params_vas.h 'typedef struct {
 	NvS32 rmCtrlFd;
 	NV_STATUS rmStatus;
 } UVM_NEW_THING_PARAMS;'
