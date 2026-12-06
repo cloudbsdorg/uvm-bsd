@@ -41,7 +41,7 @@ uvm_pt_gpu_addr(const struct uvm_page_tree *tree, const struct uvm_page_table *t
 uint64_t
 uvm_page_tree_invalid_pte(const struct uvm_page_tree *tree, uint64_t page_size)
 {
-	if (page_size == UVM_PAGE_SIZE_64K && tree->mmu_version == 2)
+	if (page_size == UVM_PAGE_SIZE_64K && tree->mmu_version == UVM_MMU_VERSION_2)
 		return (uvm_pte2_pte_invalid());
 	return (0);
 }
@@ -49,20 +49,20 @@ uvm_page_tree_invalid_pte(const struct uvm_page_tree *tree, uint64_t page_size)
 uint64_t
 uvm_page_tree_sparse_pte(const struct uvm_page_tree *tree)
 {
-	return (tree->mmu_version == 3 ? uvm_pte3_pte_sparse() : uvm_pte2_pte_sparse());
+	return (tree->mmu_version == UVM_MMU_VERSION_3 ? uvm_pte3_pte_sparse() : uvm_pte2_pte_sparse());
 }
 
 uint64_t
 uvm_page_tree_sked_pte(const struct uvm_page_tree *tree)
 {
-	return (tree->mmu_version == 3 ? uvm_pte3_pte_sked() : uvm_pte2_pte_sked());
+	return (tree->mmu_version == UVM_MMU_VERSION_3 ? uvm_pte3_pte_sked() : uvm_pte2_pte_sked());
 }
 
 uint64_t
 uvm_page_tree_pte(const struct uvm_page_tree *tree, uint64_t addr, uvm_aperture_t ap, uvm_prot_t prot,
     bool uncached)
 {
-	if (tree->mmu_version == 3)
+	if (tree->mmu_version == UVM_MMU_VERSION_3)
 		return (uvm_pte3_pte(addr, ap, prot, uncached, 0));
 	return (uvm_pte2_pte(addr, ap, prot, uncached));
 }
@@ -238,7 +238,7 @@ uvm_pt_write_pde(struct uvm_page_tree *tree, struct uvm_page_table *parent, uint
 		uint64_t big_addr = big != NULL ? uvm_pt_gpu_addr(tree, big) : 0;
 		uint64_t small_addr = small != NULL ? uvm_pt_gpu_addr(tree, small) : 0;
 
-		if (tree->mmu_version == 3)
+		if (tree->mmu_version == UVM_MMU_VERSION_3)
 			uvm_pte3_dual_pde(entry, big_addr, uvm_pt_aperture(), small_addr, uvm_pt_aperture());
 		else
 			uvm_pte2_dual_pde(entry, big_addr, uvm_pt_aperture(), small_addr, uvm_pt_aperture());
@@ -247,7 +247,7 @@ uvm_pt_write_pde(struct uvm_page_tree *tree, struct uvm_page_table *parent, uint
 
 		if (child == NULL)
 			entry[0] = 0;
-		else if (tree->mmu_version == 3)
+		else if (tree->mmu_version == UVM_MMU_VERSION_3)
 			entry[0] = uvm_pte3_pde(uvm_pt_gpu_addr(tree, child), uvm_pt_aperture());
 		else
 			entry[0] = uvm_pte2_pde(uvm_pt_gpu_addr(tree, child), uvm_pt_aperture());

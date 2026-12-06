@@ -130,8 +130,13 @@ Work order (the F6 brief of the domain-layout audit); every step is behaviour pr
   carries the generation because the module build keeps every object in one directory; uvm_<generation>.h names its ids), found through the linker set
   uvm_hal_generations; mmu version, VA limits, cancel width and every class and engine id are named.  A dump of the
   table (name, arch, classes, MMU, VA sizes, cancel width, flags, engine id ranges), sorted by arch, equals the baseline.
-Resume: step 4 (named field masks in sys/nvidia/page_tree/uvm_pte.h), then step 5 (fixture generation from the tests,
-own commit), then step 6 (README map complete, frame buffer rules and the arm64 doorbell barrier to platform homes).
+- Step 4 (PTE fields): sys/nvidia/page_tree/uvm_pte_fields.h names every field position, mask, shift and table
+  dimension of the two page table formats; uvm_pte.h builds entries from them and has no bare mask or shift left;
+  uvm_page_tree.c compares the MMU version with UVM_MMU_VERSION_2 and _3.  Entry values are unchanged
+  (pte_encode_test checks the bit patterns).
+Resume: step 5 (a made-up fixture generation registered from the tests only, own commit, touching no
+sys/nvidia/chips directory), then step 6 (README map complete, frame buffer rules and the arm64 doorbell barrier
+to platform homes).
 Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for "Linker: LLD" in
 `readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
 `sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then

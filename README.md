@@ -79,6 +79,7 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/hal/uvm_hal_methods.h` | the HAL headers in one include: `uvm_hal_regs.h` (constants and shared types), `uvm_hal_host.h`, `uvm_hal_ce.h`, `uvm_hal_entries.h` (GPFIFO and fault entries) and `uvm_hal_generation.h` (the generation description and its registry) |
 | `sys/nvidia/chips/<generation>/` | one directory per GPU generation (`ga10x`, `ad10x`, `gh100`, `gb100`, `gb20x`): `<generation>_generation.c` registers its description in the generation linker set and `uvm_<generation>.h` names its architecture id, classes and engine ids; a new generation is a new directory and one word on the `CHIPS` line of `sys/Makefile` |
 | `sys/nvidia/page_tree/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
+| `sys/nvidia/page_tree/uvm_pte_fields.h` | the named bit fields, masks, shifts and table geometry the encoders use |
 | `sys/uvm.h` | internal types and the lock order |
 | `sys/uvm_main.c` | module, device nodes, RM session and callbacks, tunables |
 | `sys/linux/uvm_linux.c` | `nvidia-uvm-linux.ko`, the optional Linux ioctl bridge (Linuxulator side) |

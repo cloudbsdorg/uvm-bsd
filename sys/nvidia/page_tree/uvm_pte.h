@@ -19,6 +19,7 @@
 #define	_UVM_PTE_H_
 
 #include "nvidia/hal/uvm_hal_methods.h"	/* uvm_aperture_t and the hardware aperture codes */
+#include "nvidia/page_tree/uvm_pte_fields.h"
 
 #define	UVM_PAGE_SIZE_4K	0x1000ULL
 #define	UVM_PAGE_SIZE_64K	0x10000ULL
@@ -52,14 +53,15 @@ uvm_pte_hw_aperture(uvm_aperture_t aperture)
 static inline uint64_t
 uvm_pde_hw_aperture(uvm_aperture_t aperture)
 {
-	return (aperture == UVM_APERTURE_VID ? 1ULL : 2ULL);
+	return (aperture == UVM_APERTURE_VID ? UVM_PDE_APERTURE_VIDEO : UVM_PDE_APERTURE_SYSTEM);
 }
 
 /* valid PDE: "is PTE" clear, aperture 2:1, PCF 5:3 = 1 (valid, uncached, ATS allowed), address 51:12 */
 static inline uint64_t
 uvm_pte3_pde(uint64_t table_addr, uvm_aperture_t aperture)
 {
-	return ((table_addr & 0x000FFFFFFFFFF000ULL) | (uvm_pde_hw_aperture(aperture) << 1) | (1ULL << 3));
+	return ((table_addr & UVM_PTE3_PDE_ADDR_MASK) | (uvm_pde_hw_aperture(aperture) << UVM_PTE_APERTURE_SHIFT) |
+	    UVM_PTE3_PDE_PCF_VALID_UNCACHED_ATS);
 }
 
 static inline uint64_t
@@ -78,9 +80,11 @@ uvm_pte3_dual_pde(uint64_t *entry, uint64_t big_addr, uvm_aperture_t big_ap, uin
     uvm_aperture_t small_ap)
 {
 	entry[0] = big_addr == 0 ? 0 :
-	    (big_addr & 0x000FFFFFFFFFFF00ULL) | (uvm_pde_hw_aperture(big_ap) << 1) | (1ULL << 3);
+	    (big_addr & UVM_PTE3_DUAL_BIG_ADDR_MASK) | (uvm_pde_hw_aperture(big_ap) << UVM_PTE_APERTURE_SHIFT) |
+	    UVM_PTE3_PDE_PCF_VALID_UNCACHED_ATS;
 	entry[1] = small_addr == 0 ? 0 :
-	    (small_addr & 0x000FFFFFFFFFF000ULL) | (uvm_pde_hw_aperture(small_ap) << 1) | (1ULL << 3);
+	    (small_addr & UVM_PTE3_PDE_ADDR_MASK) | (uvm_pde_hw_aperture(small_ap) << UVM_PTE_APERTURE_SHIFT) |
+	    UVM_PTE3_PDE_PCF_VALID_UNCACHED_ATS;
 }
 
 /*
@@ -96,11 +100,11 @@ uvm_pte3_pcf(uvm_aperture_t aperture, uvm_prot_t prot, int force_uncached)
 	uint64_t pcf = 0;
 
 	if (aperture != UVM_APERTURE_VID || force_uncached)
-		pcf |= 1ULL << 0;
+		pcf |= UVM_PTE3_PCF_UNCACHED;
 	if (prot == UVM_PROT_READ_ONLY)
-		pcf |= 1ULL << 2;
+		pcf |= UVM_PTE3_PCF_READ_ONLY;
 	if (prot != UVM_PROT_READ_WRITE_ATOMIC)
-		pcf |= 1ULL << 3;
+		pcf |= UVM_PTE3_PCF_ATOMIC_DISABLE;
 	return (pcf);
 }
 
@@ -109,15 +113,15 @@ static inline uint64_t
 uvm_pte3_pte_kind(uint64_t addr, uvm_aperture_t aperture, uvm_prot_t prot, int force_uncached,
     uint64_t kind)
 {
-	uint64_t pte = 1ULL | (uvm_pte_hw_aperture(aperture) << 1) |
-	    (uvm_pte3_pcf(aperture, prot, force_uncached) << 3) | (kind << 8);
+	uint64_t pte = UVM_PTE_VALID | (uvm_pte_hw_aperture(aperture) << UVM_PTE_APERTURE_SHIFT) |
+	    (uvm_pte3_pcf(aperture, prot, force_uncached) << UVM_PTE3_PCF_SHIFT) | (kind << UVM_PTE3_KIND_SHIFT);
 
 	if (aperture == UVM_APERTURE_VID)
-		pte |= addr & 0x000000FFFFFFF000ULL;
+		pte |= addr & UVM_PTE3_ADDR_MASK_VIDEO;
 	else
-		pte |= addr & 0x000FFFFFFFFFF000ULL;
+		pte |= addr & UVM_PTE3_ADDR_MASK_SYSTEM;
 	if (UVM_APERTURE_IS_PEER(aperture))
-		pte |= (uint64_t)(UVM_APERTURE_PEER_ID(aperture) & 7u) << 61;
+		pte |= (uint64_t)(UVM_APERTURE_PEER_ID(aperture) & UVM_PEER_ID_MASK) << UVM_PTE3_PEER_ID_SHIFT;
 	return (pte);
 }
 
@@ -132,13 +136,13 @@ uvm_pte3_pte(uint64_t addr, uvm_aperture_t aperture, uvm_prot_t prot, int force_
 static inline uint64_t
 uvm_pte3_pte_sked(void)
 {
-	return (1ULL | (UVM_PTE_KIND_SKED << 8));
+	return (UVM_PTE_VALID | (UVM_PTE_KIND_SKED << UVM_PTE3_KIND_SHIFT));
 }
 
 /* invalid-PTE PCF codes: 0 invalid, 1 sparse, 2 mapping nowhere, 3 no valid 4K page */
 static inline uint64_t uvm_pte3_pte_invalid(void) { return (0); }
-static inline uint64_t uvm_pte3_pte_sparse(void) { return (1ULL << 3); }
-static inline uint64_t uvm_pte3_pte_unmapped_big(void) { return (3ULL << 3); }
+static inline uint64_t uvm_pte3_pte_sparse(void) { return (UVM_PTE3_PCF_SPARSE_CODE << UVM_PTE3_PCF_SHIFT); }
+static inline uint64_t uvm_pte3_pte_unmapped_big(void) { return (UVM_PTE3_PCF_NO_VALID_4K_CODE << UVM_PTE3_PCF_SHIFT); }
 
 /* ---- version 2 (05 section 1.1) ---- */
 
@@ -146,7 +150,8 @@ static inline uint64_t uvm_pte3_pte_unmapped_big(void) { return (3ULL << 3); }
 static inline uint64_t
 uvm_pte2_pde(uint64_t table_addr, uvm_aperture_t aperture)
 {
-	return (((table_addr >> 12) << 8) | (uvm_pde_hw_aperture(aperture) << 1) | (1ULL << 3));
+	return (((table_addr >> UVM_PTE_PFN_SHIFT) << UVM_PTE2_PDE_ADDR_SHIFT) |
+	    (uvm_pde_hw_aperture(aperture) << UVM_PTE_APERTURE_SHIFT) | UVM_PTE2_PDE_VOLATILE);
 }
 
 static inline uint64_t
@@ -161,9 +166,11 @@ uvm_pte2_dual_pde(uint64_t *entry, uint64_t big_addr, uvm_aperture_t big_ap, uin
     uvm_aperture_t small_ap)
 {
 	entry[0] = big_addr == 0 ? 0 :
-	    ((big_addr >> 8) << 4) | (uvm_pde_hw_aperture(big_ap) << 1) | (1ULL << 3);
+	    ((big_addr >> UVM_PTE2_DUAL_BIG_ADDR_DROP_BITS) << UVM_PTE2_DUAL_BIG_ADDR_SHIFT) |
+	    (uvm_pde_hw_aperture(big_ap) << UVM_PTE_APERTURE_SHIFT) | UVM_PTE2_PDE_VOLATILE;
 	entry[1] = small_addr == 0 ? 0 :
-	    ((small_addr >> 12) << 8) | (uvm_pde_hw_aperture(small_ap) << 1) | (1ULL << 3);
+	    ((small_addr >> UVM_PTE_SMALL_ADDR_SHIFT) << UVM_PTE2_PDE_ADDR_SHIFT) |
+	    (uvm_pde_hw_aperture(small_ap) << UVM_PTE_APERTURE_SHIFT) | UVM_PTE2_PDE_VOLATILE;
 }
 
 /*
@@ -175,23 +182,24 @@ uvm_pte2_dual_pde(uint64_t *entry, uint64_t big_addr, uvm_aperture_t big_ap, uin
 static inline uint64_t
 uvm_pte2_pte_kind(uint64_t addr, uvm_aperture_t aperture, uvm_prot_t prot, int force_uncached, uint64_t kind)
 {
-	uint64_t pfn = addr >> 12;
-	uint64_t pte = 1ULL | (uvm_pte_hw_aperture(aperture) << 1) | (kind << 36);
+	uint64_t pfn = addr >> UVM_PTE_PFN_SHIFT;
+	uint64_t pte = UVM_PTE_VALID | (uvm_pte_hw_aperture(aperture) << UVM_PTE_APERTURE_SHIFT) |
+	    (kind << UVM_PTE2_KIND_SHIFT);
 
 	if (aperture != UVM_APERTURE_VID || force_uncached)
-		pte |= 1ULL << 3;
+		pte |= UVM_PTE2_PTE_VOLATILE;
 	if (prot == UVM_PROT_READ_ONLY)
-		pte |= 1ULL << 6;
+		pte |= UVM_PTE2_PTE_READ_ONLY;
 	if (prot != UVM_PROT_READ_WRITE_ATOMIC)
-		pte |= 1ULL << 7;
+		pte |= UVM_PTE2_PTE_ATOMIC_DISABLE;
 	if (aperture == UVM_APERTURE_VID) {
-		pte |= (pfn & 0x1FFFFFFULL) << 8;
-		pte |= ((pfn >> 25) & 0xFFFFFULL) << 44;
+		pte |= (pfn & UVM_PTE2_PFN_MASK_VIDEO) << UVM_PTE2_PFN_SHIFT;
+		pte |= ((pfn >> UVM_PTE2_PFN_OVERFLOW_SHIFT) & UVM_PTE2_COMPTAG_MASK) << UVM_PTE2_COMPTAG_SHIFT;
 	} else {
-		pte |= (pfn & 0x3FFFFFFFFFFFULL) << 8;
+		pte |= (pfn & UVM_PTE2_PFN_MASK_SYSTEM) << UVM_PTE2_PFN_SHIFT;
 	}
 	if (UVM_APERTURE_IS_PEER(aperture))
-		pte |= (uint64_t)(UVM_APERTURE_PEER_ID(aperture) & 7u) << 33;
+		pte |= (uint64_t)(UVM_APERTURE_PEER_ID(aperture) & UVM_PEER_ID_MASK) << UVM_PTE2_PEER_ID_SHIFT;
 	return (pte);
 }
 
@@ -203,9 +211,9 @@ uvm_pte2_pte(uint64_t addr, uvm_aperture_t aperture, uvm_prot_t prot, int force_
 
 /* special version-2 patterns */
 static inline uint64_t uvm_pte2_pte_invalid(void) { return (0); }
-static inline uint64_t uvm_pte2_pte_unmapped_big(void) { return (1ULL << 5); }	/* privilege only */
-static inline uint64_t uvm_pte2_pte_sparse(void) { return (1ULL << 3); }	/* volatile only */
-static inline uint64_t uvm_pte2_pte_sked(void) { return (1ULL | (UVM_PTE_KIND_SKED << 36)); }
+static inline uint64_t uvm_pte2_pte_unmapped_big(void) { return (UVM_PTE2_PTE_PRIVILEGE); }	/* privilege only */
+static inline uint64_t uvm_pte2_pte_sparse(void) { return (UVM_PTE2_PTE_VOLATILE); }	/* volatile only */
+static inline uint64_t uvm_pte2_pte_sked(void) { return (UVM_PTE_VALID | (UVM_PTE_KIND_SKED << UVM_PTE2_KIND_SHIFT)); }
 
 /* ---- geometry (05 section 1 table) ---- */
 
@@ -213,14 +221,14 @@ static inline uint64_t uvm_pte2_pte_sked(void) { return (1ULL | (UVM_PTE_KIND_SK
 static inline uint32_t
 uvm_mmu_depth_count(uint32_t mmu_version)
 {
-	return (mmu_version == 3 ? 6 : 5);
+	return (mmu_version == UVM_MMU_VERSION_3 ? UVM_MMU_DEPTHS_V3 : UVM_MMU_DEPTHS_V2);
 }
 
 /* the depth of the dual (big/small) level */
 static inline uint32_t
 uvm_mmu_dual_depth(uint32_t mmu_version)
 {
-	return (mmu_version == 3 ? 4 : 3);
+	return (mmu_version == UVM_MMU_VERSION_3 ? UVM_MMU_DUAL_DEPTH_V3 : UVM_MMU_DUAL_DEPTH_V2);
 }
 
 /* the depth whose entries are PTEs for a page size */
@@ -243,11 +251,11 @@ uvm_mmu_entry_shift(uint32_t mmu_version, uint32_t depth)
 	uint32_t dual = uvm_mmu_dual_depth(mmu_version);
 
 	if (depth > dual)		/* PTE level: 4K pages by default */
-		return (12);
+		return (UVM_MMU_PAGE_SHIFT_4K);
 	if (depth == dual)		/* the dual level indexes 8 bits, 28:21 */
-		return (21);
+		return (UVM_MMU_DUAL_SHIFT);
 	/* each level above the dual one adds 9 bits: PDE1 29, PDE2 38, PDE3 47, PDE4 56 */
-	return (29 + 9 * (dual - 1 - depth));
+	return (UVM_MMU_PDE1_SHIFT + UVM_MMU_LEVEL_BITS * (dual - 1 - depth));
 }
 
 static inline uint64_t
@@ -264,14 +272,15 @@ uvm_mmu_index(uint32_t mmu_version, uint32_t depth, uint64_t va, uint64_t page_s
 
 	if (depth > dual) {
 		if (page_size == UVM_PAGE_SIZE_64K)
-			return ((uint32_t)((va >> 16) & 0x1F));
-		return ((uint32_t)((va >> 12) & 0x1FF));
+			return ((uint32_t)((va >> UVM_MMU_PAGE_SHIFT_64K) & UVM_MMU_PTE64K_INDEX_MASK));
+		return ((uint32_t)((va >> UVM_MMU_PAGE_SHIFT_4K) & UVM_MMU_LEVEL_INDEX_MASK));
 	}
 	if (depth == dual)
-		return ((uint32_t)((va >> 21) & 0xFF));
+		return ((uint32_t)((va >> UVM_MMU_DUAL_SHIFT) & UVM_MMU_DUAL_INDEX_MASK));
 	if (depth == 0)
-		return ((uint32_t)((va >> uvm_mmu_entry_shift(mmu_version, 0)) & (mmu_version == 3 ? 0x1 : 0x3)));
-	return ((uint32_t)((va >> uvm_mmu_entry_shift(mmu_version, depth)) & 0x1FF));
+		return ((uint32_t)((va >> uvm_mmu_entry_shift(mmu_version, 0)) &
+		    (mmu_version == UVM_MMU_VERSION_3 ? UVM_MMU_ROOT_INDEX_MASK_V3 : UVM_MMU_ROOT_INDEX_MASK_V2)));
+	return ((uint32_t)((va >> uvm_mmu_entry_shift(mmu_version, depth)) & UVM_MMU_LEVEL_INDEX_MASK));
 }
 
 /* entries in the table at `depth` (page size matters at the PTE level only) */
@@ -281,18 +290,18 @@ uvm_mmu_entries(uint32_t mmu_version, uint32_t depth, uint64_t page_size)
 	uint32_t dual = uvm_mmu_dual_depth(mmu_version);
 
 	if (depth == 0)
-		return (mmu_version == 3 ? 2 : 4);
+		return (mmu_version == UVM_MMU_VERSION_3 ? UVM_MMU_ROOT_ENTRIES_V3 : UVM_MMU_ROOT_ENTRIES_V2);
 	if (depth == dual)
-		return (256);
+		return (UVM_MMU_DUAL_ENTRIES);
 	if (depth > dual)
-		return (page_size == UVM_PAGE_SIZE_64K ? 32 : 512);
-	return (512);
+		return (page_size == UVM_PAGE_SIZE_64K ? UVM_MMU_PTE64K_ENTRIES : UVM_MMU_LEVEL_ENTRIES);
+	return (UVM_MMU_LEVEL_ENTRIES);
 }
 
 static inline uint32_t
 uvm_mmu_entry_size(uint32_t mmu_version, uint32_t depth)
 {
-	return (depth == uvm_mmu_dual_depth(mmu_version) ? 16 : 8);
+	return (depth == uvm_mmu_dual_depth(mmu_version) ? UVM_MMU_DUAL_ENTRY_BYTES : UVM_MMU_ENTRY_BYTES);
 }
 
 static inline uint32_t
