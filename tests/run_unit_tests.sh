@@ -27,7 +27,7 @@ for src in "$REPO"/tests/unit/*_test.c; do
 	core_group_test)	extra="$REPO/sys/core/uvm_core_group.c" ;;
 	core_device_test)	extra="$REPO/sys/core/uvm_core_device.c -lpthread" ;;
 	# the generation registry is a linker set: link the generation files the test looks up
-	hal_encode_test)	extra=$(ls "$REPO"/sys/nvidia/chips/*/*_generation.c) ;;
+	hal_*_test)	extra=$(ls "$REPO"/sys/nvidia/chips/*/*_generation.c) ;;
 	esac
 	# shellcheck disable=SC2086
 	if ! cc -std=c11 -Wall -Wextra -Werror -I "$REPO/sys" -I "$REPO/tests/ioctl" -o "$T/$name" "$src" $extra; then

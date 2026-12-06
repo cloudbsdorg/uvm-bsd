@@ -134,9 +134,12 @@ Work order (the F6 brief of the domain-layout audit); every step is behaviour pr
   dimension of the two page table formats; uvm_pte.h builds entries from them and has no bare mask or shift left;
   uvm_page_tree.c compares the MMU version with UVM_MMU_VERSION_2 and _3.  Entry values are unchanged
   (pte_encode_test checks the bit patterns).
-Resume: step 5 (a made-up fixture generation registered from the tests only, own commit, touching no
-sys/nvidia/chips directory), then step 6 (README map complete, frame buffer rules and the arm64 doorbell barrier
-to platform homes).
+- Step 5 (fixture generation): tests/unit/hal_fixture_test.c registers an invented generation (architecture id 0x7FF0,
+  invented classes and engine ids) through UVM_HAL_GENERATION_REGISTER from the test alone, and checks lookup, class
+  judgement, the engine id map and that the real rows are untouched; it names no real generation (it takes any other registered
+  row) and fails when the registration is missing, so it can fail.  The commit touches no sys/nvidia/chips directory.
+Resume: step 6 (README map complete for every header; the frame buffer rules of uvm_fb_state.h and the arm64 doorbell
+barrier of the channel code move to platform homes under sys/nvidia/platform/).
 Checks after every step: in sys/ run `make SYSDIR=/usr/src/sys LD=/usr/bin/ld.lld` and look for "Linker: LLD" in
 `readelf -p .comment nvidia-uvm.ko`; `UVM_TEST_REQUIRE_MODULES=1 sh tests/run_unit_tests.sh`;
 `sh tests/amd64_cross_check.sh /usr/src/sys`.  Commit gate: stage, then
