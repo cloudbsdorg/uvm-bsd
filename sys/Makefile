@@ -10,8 +10,8 @@
 # bridge is the optional module linux/nvidia-uvm-linux.ko (Track #2363).
 
 KMOD=	nvidia-uvm
-SRCS=	uvm_main.c uvm_ioctl.c uvm_gpu.c uvm_channel.c uvm_backend_nvidia.c \
-	uvm_page_tree.c uvm_faults.c uvm_mmap.c \
+SRCS=	uvm_main.c uvm_ioctl.c uvm_gpu.c uvm_gpu_support.c uvm_gpu_intr.c uvm_channel.c uvm_backend_nvidia.c \
+	uvm_page_tree.c uvm_page_tree_table.c uvm_page_tree_vec.c uvm_faults.c uvm_mmap.c \
 	uvm_core_range.c uvm_core_group.c uvm_core_device.c
 SRCS+=	uvm_channel_debug.c uvm_channel_tracker.c uvm_channel_progress.c uvm_channel_push.c uvm_channel_probe.c
 # the HAL generations: one directory per generation in nvidia/chips/, each registering in a linker set; a new

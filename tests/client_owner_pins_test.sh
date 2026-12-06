@@ -41,7 +41,9 @@ check_tree() {
 	sysd=$1
 	hdr="$sysd/nvidia_uvm_params_vas.h $sysd/nvidia_uvm_params_mem.h"
 	own=$sysd/uvm_client_owner.h
-	ioc=$sysd/uvm_ioctl.c
+	# the ioctl code may be several files: the checks read them as one text
+	ioc=$T/ioc_all.c
+	cat "$sysd"/uvm_ioctl*.[ch] > "$ioc"
 
 	# (1) structs with rmCtrlFd, as UVM_OWNER_<name>
 	awk '
@@ -95,24 +97,29 @@ pin_flat_or_die "$REPO/sys" "$FLAT"
 out=$(check_tree "$FLAT")
 if [ -z "$out" ]; then echo "ok   call sites of the client ownership check"; else echo "FAIL call sites:"; echo "$out"; rc=1; fi
 
-plant() {	# plant <name> <file> <sed>
+IOCTL_FILES="uvm_ioctl.c"
+plant() {	# plant <name> <files> <sed>: the expression is applied to each file and must change one
 	mkdir -p "$T/p-$1"
 	pin_flat_or_die "$REPO/sys" "$T/p-$1/"
-	sed -e "$3" "$FLAT/$2" > "$T/p-$1/$2"
-	if cmp -s "$FLAT/$2" "$T/p-$1/$2"; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
+	_changed=0
+	for _f in $2; do
+		sed -e "$3" "$FLAT/$_f" > "$T/p-$1/$_f.new"
+		if cmp -s "$FLAT/$_f" "$T/p-$1/$_f.new"; then rm -f "$T/p-$1/$_f.new"; else mv "$T/p-$1/$_f.new" "$T/p-$1/$_f"; _changed=1; fi
+	done
+	if [ "$_changed" = 0 ]; then echo "FAIL plant $1 did not change $2"; rc=1; return; fi
 	if [ -z "$(check_tree "$T/p-$1")" ]; then echo "FAIL plant $1 stays green"; rc=1; else echo "ok   plant $1 is red"; fi
 }
-plant no-check-register-gpu uvm_ioctl.c 's/UVM_OWNER_REGISTER_GPU, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-vaspace uvm_ioctl.c 's/UVM_OWNER_REGISTER_GPU_VASPACE, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-channel uvm_ioctl.c 's/UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-map uvm_ioctl.c 's/UVM_OWNER_MAP_EXTERNAL_ALLOCATION, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
-plant no-check-p2p uvm_ioctl.c 's/UVM_OWNER_ALLOC_DEVICE_P2P, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-register-gpu "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_GPU, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-vaspace "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_GPU_VASPACE, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-channel "$IOCTL_FILES" 's/UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-map "$IOCTL_FILES" 's/UVM_OWNER_MAP_EXTERNAL_ALLOCATION, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
+plant no-check-p2p "$IOCTL_FILES" 's/UVM_OWNER_ALLOC_DEVICE_P2P, p->rmCtrlFd/UVM_OWNER_NONE, p->rmCtrlFd/'
 
-plant commented-hold uvm_ioctl.c 's|^	status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL.*|	status = NV_OK; /* status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd, p->hClient, 0, \&hold); */|'
-plant disabled-hold uvm_ioctl.c 's|^	if (status != NV_OK)$|	if (0 \&\& status != NV_OK)|'
+plant commented-hold "$IOCTL_FILES" 's|^	status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL.*|	status = NV_OK; /* status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL, p->rmCtrlFd, p->hClient, 0, \&hold); */|'
+plant disabled-hold "$IOCTL_FILES" 's|^	if (status != NV_OK)$|	if (0 \&\& status != NV_OK)|'
 plant module-depend-commented uvm_main.c 's|^MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2);|/* MODULE_DEPEND(nvidia_uvm, nvidia, 2, 2, 2); */|'
-plant ignore-status uvm_ioctl.c '/status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL/{n;N;d;}'
-plant no-release-first-handler uvm_ioctl.c '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
+plant ignore-status "$IOCTL_FILES" '/status = uvm_client_hold(td, UVM_OWNER_REGISTER_CHANNEL/{n;N;d;}'
+plant no-release-first-handler "$IOCTL_FILES" '/uvm_client_release(td, &hold);/{x;s/^/x/;/^x$/{x;d;};x;}'
 # the hold moved after the work in one handler: swap the two statements
 mkdir -p "$T/p-moved-after"
 pin_flat_or_die "$REPO/sys" "$T/p-moved-after/"

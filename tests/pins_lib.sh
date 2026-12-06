@@ -65,13 +65,18 @@ pin_flat_or_die() {
 #   copies $SYS to a scratch directory, applies the sed expression to FILE
 #   there, and requires the pin function to fail.
 pin_mutate() {
-	_name=$1; _fn=$2; _file=$3; _expr=$4
+	_name=$1; _fn=$2; _files=$3; _expr=$4
 	_d=$PIN_TMP/m.$$.$PIN_N; PIN_N=$((PIN_N + 1))
 	pin_flat "$SYS" "$_d" || { echo "FAIL self-test $_name: pin_flat failed"; rc=1; return; }
-	if ! sed -e "$_expr" "$_d/$_file" > "$_d/$_file.new" || cmp -s "$_d/$_file" "$_d/$_file.new"; then
+	# FILES may name several files of one domain (a split file): the expression is applied to each and must change one
+	_changed=0
+	for _file in $_files; do
+		sed -e "$_expr" "$_d/$_file" > "$_d/$_file.new" || { echo "FAIL self-test $_name: sed failed on $_file"; rc=1; return; }
+		if cmp -s "$_d/$_file" "$_d/$_file.new"; then rm -f "$_d/$_file.new"; else mv "$_d/$_file.new" "$_d/$_file"; _changed=1; fi
+	done
+	if [ "$_changed" = 0 ]; then
 		echo "FAIL self-test $_name: the mutation changed nothing"; rc=1; return
 	fi
-	mv "$_d/$_file.new" "$_d/$_file"
 	if "$_fn" "$_d" >/dev/null 2>&1; then
 		echo "FAIL self-test $_name: planted defect not caught"; rc=1
 	fi

@@ -107,6 +107,9 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/ioctl/nvidia_uvm_status.h` | the `NV_STATUS` table and the status-to-errno translation |
 | `sys/nvidia/ioctl/uvm_client_owner.h` | who may name an RM client handle, pure functions |
 | `sys/nvidia/gpu/uvm_gpu.c` | the module-wide GPU object and its RM sequence |
+| `sys/nvidia/gpu/uvm_gpu_support.c` | DMA memory the GPU reads, the instance pointer table, PMA callbacks, GPU lookup |
+| `sys/nvidia/gpu/uvm_gpu_intr.c` | the interrupt top half entry and system sleep |
+| `sys/nvidia/gpu/uvm_gpu_priv.h` | what the GPU files share |
 | `sys/nvidia/gpu/uvm_gpu_types.h` | the GPU object, fault buffers and the backend hookup |
 | `sys/nvidia/gpu/uvm_backend_nvidia.c` | the backend registration with the core and the device ops |
 | `sys/nvidia/gpu/nvidia_uvm_rm.h` | the kernel interface to `nvidia.ko` in one include (the four headers below) |
@@ -124,7 +127,10 @@ Locking, memory and logging (Track #2295):
 | `sys/nvidia/channel/uvm_channel_priv.h` | what the channel files share |
 | `sys/nvidia/channel/uvm_channel_types.h` | trackers, the pushbuffer, channels and pushes |
 | `sys/nvidia/faults/uvm_faults.c` | fault buffers, interrupt control, top and bottom halves |
-| `sys/nvidia/page_tree/uvm_page_tree.c` | page trees written by the copy engine |
+| `sys/nvidia/page_tree/uvm_page_tree.c` | page trees written by the copy engine: PTE kinds, create, destroy, put of PTE ranges |
+| `sys/nvidia/page_tree/uvm_page_tree_table.c` | page tables: zero, free, write a PDE, drop a reference |
+| `sys/nvidia/page_tree/uvm_page_tree_vec.c` | range vectors: the map, write and clear loops |
+| `sys/nvidia/page_tree/uvm_page_tree_priv.h` | what the page tree files share |
 | `sys/nvidia/page_tree/uvm_page_tree_types.h` | page tables, page trees and PTE ranges |
 | `sys/nvidia/page_tree/uvm_pte.h` | pure page table entry encoders (MMU versions 2 and 3) and geometry |
 | `sys/nvidia/page_tree/uvm_pte_fields.h` | the named bit fields, masks, shifts and table geometry the encoders use |

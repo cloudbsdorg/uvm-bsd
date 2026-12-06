@@ -40,13 +40,16 @@ pin_giant() {
 	    END { exit !(d && k && p && d < k && k < p) }'
 }
 
+PTFILES="uvm_page_tree.c uvm_page_tree_table.c uvm_page_tree_vec.c"
+# the page tree is three files: the pins read them as one text
+pt_all() { cat "$1"/uvm_page_tree.c "$1"/uvm_page_tree_table.c "$1"/uvm_page_tree_vec.c > "$PIN_TMP/ptall.$$"; echo "$PIN_TMP/ptall.$$"; }
 LOOPS="uvm_page_tree_write_ptes uvm_pt_range_vec_write uvm_pt_range_vec_clear uvm_pt_range_vec_clear_sub uvm_pt_range_vec_write_same"
 pin_yields() {
 	for _f in $LOOPS; do
-		_b=$(pin_fn "$1/uvm_page_tree.c" "$_f")
+		_b=$(pin_fn "$(pt_all "$1")" "$_f")
 		pin_dead "$_b" && pin_has "$_b" '^[[:space:]]*(\(void\))?[[:space:]]*uvm_pt_yield\(false\);' || return 1
 	done
-	_b=$(pin_fn "$1/uvm_page_tree.c" uvm_pt_yield)
+	_b=$(pin_fn "$(pt_all "$1")" uvm_pt_yield)
 	pin_dead "$_b" || return 1
 	pin_has "$_b" '^[[:space:]]*maybe_yield\(\);' || return 1
 	pin_has "$_b" 'if \(intr && sig_intr\(\) != 0\)' || return 1
@@ -55,11 +58,11 @@ pin_yields() {
 }
 
 pin_intr() {
-	_b=$(pin_fn "$1/uvm_page_tree.c" uvm_pt_range_vec_init)
+	_b=$(pin_fn "$(pt_all "$1")" uvm_pt_range_vec_init)
 	pin_dead "$_b" || return 1
 	pin_has "$_b" '^[[:space:]]*status = uvm_pt_vec_build\(&uvm_pt_vec_kops, &k, va, size, table_span, intr, &n\);' || return 1
 	pin_has "$_b" 'bool intr' || return 1
-	_k=$(pin_fn "$1/uvm_page_tree.c" uvm_pt_vec_kyield)
+	_k=$(pin_fn "$(pt_all "$1")" uvm_pt_vec_kyield)
 	pin_has "$_k" 'return \(uvm_pt_yield\(intr\)\);'
 }
 
@@ -85,7 +88,7 @@ pin_logs() {
 	pin_has "$_m" '\{ UVM_LOG_SLOW_SECS, 0 \}' || return 1
 	_g=$(pin_strip "$1/uvm_gpu.c")
 	pin_has "$_g" 'uvm_log_slow\("GPU lookup by UUID failed' || return 1
-	_i=$(pin_strip "$1/uvm_ioctl.c")
+	_i=$(cat "$1"/uvm_ioctl*.[ch] > "$PIN_TMP/ioc.$$" && pin_strip "$PIN_TMP/ioc.$$")
 	pin_has "$_i" 'uvm_log_slow\("%s is not available yet' || return 1
 	pin_has "$_i" 'uvm_log_slow\("%s: rmStatus' || return 1
 	pin_dead "$_i"
@@ -100,15 +103,15 @@ pin_mutate "giant: DROP_GIANT commented out" pin_giant uvm_linux.c 's,^\([[:spac
 pin_mutate "giant: PICKUP_GIANT commented out" pin_giant uvm_linux.c 's,^\([[:space:]]*\)PICKUP_GIANT();,\1// PICKUP_GIANT();,'
 pin_mutate "giant: DROP_GIANT disabled" pin_giant uvm_linux.c 's,^\([[:space:]]*\)DROP_GIANT();,\1if (0) DROP_GIANT();,'
 pin_mutate "giant: DROP_GIANT after the ioctl" pin_giant uvm_linux.c 's,^\([[:space:]]*\)DROP_GIANT();,\1(void)0;,;s,^\([[:space:]]*\)PICKUP_GIANT();,\1DROP_GIANT();,'
-pin_mutate "yield: write_ptes yield commented out" pin_yields uvm_page_tree.c '/^uvm_page_tree_write_ptes/,/^}/s|(void)uvm_pt_yield(false);|/* & */|'
-pin_mutate "yield: clear_sub yield removed" pin_yields uvm_page_tree.c '/^uvm_pt_range_vec_clear_sub/,/^}/s|(void)uvm_pt_yield(false);||'
-pin_mutate "yield: write_same yield disabled" pin_yields uvm_page_tree.c '/^uvm_pt_range_vec_write_same/,/^}/s|(void)uvm_pt_yield(false);|(void)0;|'
-pin_mutate "yield: maybe_yield commented out" pin_yields uvm_page_tree.c 's,^\([[:space:]]*\)maybe_yield();,\1/* maybe_yield(); */,'
-pin_mutate "yield: signal check disabled" pin_yields uvm_page_tree.c 's,if (intr && sig_intr() != 0),if (0 \&\& intr \&\& sig_intr() != 0),'
-pin_mutate "yield: signal never reported" pin_yields uvm_page_tree.c 's,return (NV_ERR_SIGNAL_PENDING);,return (NV_OK);,'
-pin_mutate "intr: build result dropped" pin_intr uvm_page_tree.c 's,status = uvm_pt_vec_build(,(void)uvm_pt_vec_build(,'
-pin_mutate "intr: intr forced off" pin_intr uvm_page_tree.c 's|table_span, intr, &n|table_span, false, \&n|'
-pin_mutate "intr: glue ignores intr" pin_intr uvm_page_tree.c 's,uvm_pt_yield(intr),uvm_pt_yield(false),'
+pin_mutate "yield: write_ptes yield commented out" pin_yields "$PTFILES" '/^uvm_page_tree_write_ptes/,/^}/s|(void)uvm_pt_yield(false);|/* & */|'
+pin_mutate "yield: clear_sub yield removed" pin_yields "$PTFILES" '/^uvm_pt_range_vec_clear_sub/,/^}/s|(void)uvm_pt_yield(false);||'
+pin_mutate "yield: write_same yield disabled" pin_yields "$PTFILES" '/^uvm_pt_range_vec_write_same/,/^}/s|(void)uvm_pt_yield(false);|(void)0;|'
+pin_mutate "yield: maybe_yield commented out" pin_yields "$PTFILES" 's,^\([[:space:]]*\)maybe_yield();,\1/* maybe_yield(); */,'
+pin_mutate "yield: signal check disabled" pin_yields "$PTFILES" 's,if (intr && sig_intr() != 0),if (0 \&\& intr \&\& sig_intr() != 0),'
+pin_mutate "yield: signal never reported" pin_yields "$PTFILES" 's,return (NV_ERR_SIGNAL_PENDING);,return (NV_OK);,'
+pin_mutate "intr: build result dropped" pin_intr "$PTFILES" 's,status = uvm_pt_vec_build(,(void)uvm_pt_vec_build(,'
+pin_mutate "intr: intr forced off" pin_intr "$PTFILES" 's|table_span, intr, &n|table_span, false, \&n|'
+pin_mutate "intr: glue ignores intr" pin_intr "$PTFILES" 's,uvm_pt_yield(intr),uvm_pt_yield(false),'
 pin_mutate "split: split_part interruptible" pin_split uvm_va_space_ext_mapping.c 's|m->ptes.page_size, false, &p->ptes|m->ptes.page_size, true, \&p->ptes|'
 pin_mutate "split: another caller not interruptible" pin_split uvm_va_space_ext_requests.c 's|UVM_PAGE_SIZE_64K, true, &m->ptes|UVM_PAGE_SIZE_64K, false, \&m->ptes|'
 pin_mutate "logs: limiter replaced by if (1)" pin_logs uvm_base.h 's|if (uvm_ratelimit_ok(&__slowtv, &__slowint, &__slownow))|if (1)|'

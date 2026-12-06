@@ -26,6 +26,9 @@ T=$(mktemp -d "$WORK/tmp/uvm-owner-glue.XXXXXXXX")
 trap 'rm -rf "$T"' EXIT HUP INT QUIT TERM
 . "$TESTSDIR/pins_lib.sh"
 rc=0
+# the ioctl glue may be several files: the harness reads them as one text
+ALL=$T/ioctl_all.c
+cat "$REPO"/sys/nvidia/ioctl/uvm_ioctl*.[ch] > "$ALL"
 
 # extract <sys/nvidia/ioctl/uvm_ioctl.c copy> <out>: the glue, comment-stripped
 extract() {
@@ -51,15 +54,15 @@ run_harness() {	# run_harness <uvm_ioctl.c copy> <out>: 0 ok, 1 harness failed, 
 	return 0
 }
 
-if run_harness "$REPO/sys/nvidia/ioctl/uvm_ioctl.c" "$T/real.out"; then
+if run_harness "$ALL" "$T/real.out"; then
 	echo "ok   the real glue passes every scenario ($(grep -c . "$T/b/uvm_glue.inc") lines of glue)"
 else
 	cat "$T/real.out"; echo "FAIL the real glue fails the harness"; rc=1
 fi
 
 mutant() {	# mutant <name> <sed expression>
-	sed -e "$2" "$REPO/sys/nvidia/ioctl/uvm_ioctl.c" > "$T/mut.c"
-	if cmp -s "$REPO/sys/nvidia/ioctl/uvm_ioctl.c" "$T/mut.c"; then echo "FAIL mutant $1 changed nothing"; rc=1; return; fi
+	sed -e "$2" "$ALL" > "$T/mut.c"
+	if cmp -s "$ALL" "$T/mut.c"; then echo "FAIL mutant $1 changed nothing"; rc=1; return; fi
 	run_harness "$T/mut.c" "$T/mut.out" && r=0 || r=$?
 	case $r in
 	1) echo "ok   mutant $1 is red" ;;

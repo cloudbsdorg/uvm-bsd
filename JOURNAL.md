@@ -160,3 +160,15 @@ audit checks 1 to 3 and 6 over the tree.  Same checks as before after each step 
 - (A) done: macro set of the umbrella (cc -E -dM, 978 macros) and the sizeof/alignment dump of 74 types equal before
   and after; nm unchanged.
 Resume: step (B).
+- (B) done for uvm_page_tree.c (712 -> uvm_page_tree.c, _table.c, _vec.c, _priv.h) and uvm_gpu.c (545 -> uvm_gpu.c,
+  _support.c, _intr.c, _priv.h).  uvm_ioctl.c (837) is NOT split: its adapters and request table sit inside a
+  clone-detector exemption (CPD-OFF .. CPD-ON, an existing marker), and a split needs one more marker per file, which
+  this work may not add; split in three, the clone detector reported 25 findings (the repeated handler prototypes
+  and table lines).  It needs an owner decision (a data-driven table, or an accepted exemption per file).
+  The source pins read a split file as one text (cat of its parts) or name the file that holds the line.
+  Linkage: eight static functions now cross files and have a header declaration (uvm_pt_alloc, uvm_pt_child,
+  uvm_pt_free_memory, uvm_pt_put, uvm_pt_write, uvm_pt_yield, uvm_pma_evict_pages, uvm_pma_evict_range).  The module
+  still exports one symbol (uvm_cdev_is_ours; every other symbol is made local by the export list), so none of them
+  is visible outside the module.  nm names against the previous commit: three new local names (uvm_pt_child,
+  uvm_pt_free_memory, uvm_pt_yield; the others were already symbols).
+Resume: step (C).
