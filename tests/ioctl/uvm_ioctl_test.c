@@ -375,10 +375,14 @@ test_ranges(void)
 	r = uvm_ioctl(fd, UVM_REGISTER_GPU, &rg);
 	CHECK(r == 0 && rg.rmStatus == NV_ERR_GPU_UUID_NOT_FOUND, "REGISTER_GPU with an unknown UUID: GPU_UUID_NOT_FOUND (%#x)",
 	    rg.rmStatus);
-	/* device P2P: not supported on this platform */
+	/*
+	 * device P2P: the client ownership check comes first, and client 0 on
+	 * descriptor 0 is nobody's.  NOT_SUPPORTED needs a client we own.
+	 */
 	memset(&p2p, 0, sizeof(p2p));
 	r = uvm_ioctl(fd, UVM_ALLOC_DEVICE_P2P, &p2p);
-	CHECK(r == 0 && p2p.rmStatus == NV_ERR_NOT_SUPPORTED, "ALLOC_DEVICE_P2P: NOT_SUPPORTED (%#x)", p2p.rmStatus);
+	CHECK(r == 0 && p2p.rmStatus == NV_ERR_INSUFFICIENT_PERMISSIONS,
+	    "ALLOC_DEVICE_P2P with a client we do not own: INSUFFICIENT_PERMISSIONS (%#x)", p2p.rmStatus);
 	/* zombie cleanup always NV_OK */
 	memset(&zr, 0xff, sizeof(zr));
 	r = uvm_ioctl(fd, UVM_CLEAN_UP_ZOMBIE_RESOURCES, &zr);
