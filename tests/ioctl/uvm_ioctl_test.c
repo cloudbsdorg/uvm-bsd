@@ -301,7 +301,6 @@ test_ranges(void)
 		}
 		memset(&fr, 0, sizeof(fr));
 		fr.base = base + 0x100000;
-		fr.length = 0x10000;
 		r = uvm_ioctl(fd, UVM_FREE, &fr);
 		CHECK(r == 0 && fr.rmStatus == NV_ERR_INVALID_ADDRESS, "UVM_FREE of a managed range: INVALID_ADDRESS (%#x)",
 		    fr.rmStatus);
@@ -395,13 +394,12 @@ test_ranges(void)
 	r = uvm_ioctl(fd, UVM_TOOLS_GET_PROCESSOR_UUID_TABLE_V2, &ut);
 	CHECK(r == 0 && ut.rmStatus == NV_ERR_INVALID_ADDRESS, "UUID table to a bad pointer: INVALID_ADDRESS");
 
-	/* free: wrong length INVALID_ADDRESS, then the exact range */
+	/* free: an address inside the range INVALID_ADDRESS, then its first address */
 	memset(&fr, 0, sizeof(fr));
-	fr.base = base;
-	fr.length = 0x8000;
+	fr.base = base + 0x8000;
 	r = uvm_ioctl(fd, UVM_FREE, &fr);
-	CHECK(r == 0 && fr.rmStatus == NV_ERR_INVALID_ADDRESS, "FREE with the wrong length: INVALID_ADDRESS");
-	fr.length = 0x10000;
+	CHECK(r == 0 && fr.rmStatus == NV_ERR_INVALID_ADDRESS, "FREE of an address inside the range: INVALID_ADDRESS");
+	fr.base = base;
 	r = uvm_ioctl(fd, UVM_FREE, &fr);
 	CHECK(r == 0 && fr.rmStatus == NV_OK, "FREE of the external range: NV_OK");
 	vr.base = base;

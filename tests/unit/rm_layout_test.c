@@ -73,7 +73,7 @@ OF(UvmGpuMemoryInfo, contig, 16); OF(UvmGpuMemoryInfo, physAddr, 24); OF(UvmGpuM
 OF(UvmGpuMemoryInfo, uuid, 40);
 SZ(UvmGpuChannelResourceInfo, 80); OF(UvmGpuChannelResourceInfo, resourceId, 8);
 OF(UvmGpuChannelResourceInfo, alignment, 16); OF(UvmGpuChannelResourceInfo, resourceInfo, 24);
-SZ(UvmGpuChannelInstanceInfo, 1120); OF(UvmGpuChannelInstanceInfo, sysmem, 8);
+SZ(UvmGpuChannelInstanceInfo, 1128); OF(UvmGpuChannelInstanceInfo, sysmem, 8);
 OF(UvmGpuChannelInstanceInfo, runlistId, 12); OF(UvmGpuChannelInstanceInfo, chId, 16);
 OF(UvmGpuChannelInstanceInfo, bInSubctx, 20); OF(UvmGpuChannelInstanceInfo, subctxId, 24);
 OF(UvmGpuChannelInstanceInfo, bTsgChannel, 28); OF(UvmGpuChannelInstanceInfo, tsgId, 32);
@@ -81,8 +81,9 @@ OF(UvmGpuChannelInstanceInfo, tsgMaxSubctxCount, 36); OF(UvmGpuChannelInstanceIn
 OF(UvmGpuChannelInstanceInfo, resourceCount, 1080); OF(UvmGpuChannelInstanceInfo, channelEngineType, 1084);
 OF(UvmGpuChannelInstanceInfo, clearFaultedToken, 1088);
 OF(UvmGpuChannelInstanceInfo, pChramChannelRegister, 1096);
-OF(UvmGpuChannelInstanceInfo, pRunlistPRIBaseRegister, 1104);
-OF(UvmGpuChannelInstanceInfo, smcEngineId, 1112); OF(UvmGpuChannelInstanceInfo, smcEngineVeIdOffset, 1116);
+OF(UvmGpuChannelInstanceInfo, workSubmissionOffset, 1104);
+OF(UvmGpuChannelInstanceInfo, workSubmissionToken, 1112);
+OF(UvmGpuChannelInstanceInfo, smcEngineId, 1116); OF(UvmGpuChannelInstanceInfo, smcEngineVeIdOffset, 1120);
 SZ(UvmGpuChannelResourceBindParams, 16); OF(UvmGpuChannelResourceBindParams, resourceVa, 8);
 SZ(UvmGpuExternalMappingInfo, 72); OF(UvmGpuExternalMappingInfo, compressionType, 16);
 OF(UvmGpuExternalMappingInfo, pteBufferSize, 24); OF(UvmGpuExternalMappingInfo, mappingPageSize, 32);
@@ -105,15 +106,20 @@ SZ(UvmPmaAllocationOptions, 56); OF(UvmPmaAllocationOptions, physBegin, 8);
 OF(UvmPmaAllocationOptions, physEnd, 16); OF(UvmPmaAllocationOptions, regionId, 24);
 OF(UvmPmaAllocationOptions, alignment, 32); OF(UvmPmaAllocationOptions, numPagesAllocated, 40);
 OF(UvmPmaAllocationOptions, resultFlags, 48);
-SZ(UvmPmaStatistics, 48);
+SZ(UvmPmaStatistics, 96); OF(UvmPmaStatistics, numFreePages2mProtected, 40);
+OF(UvmPmaStatistics, numPages2mLocalizable, 48); OF(UvmPmaStatistics, numFreePages64kLocalizable, 64);
+OF(UvmPmaStatistics, numFreePages2mLocalizable, 80);
 SZ(UvmPlatformInfo, 2); OF(UvmPlatformInfo, confComputingEnabled, 1);
 SZ(UvmGpuPlatformInfo, 24); OF(UvmGpuPlatformInfo, dma_addressable_start, 8);
 OF(UvmGpuPlatformInfo, dma_addressable_limit, 16);
 SZ(struct UvmOpsUvmEvents, 56); OF(struct UvmOpsUvmEvents, isrTopHalf, 32);
 OF(struct UvmOpsUvmEvents, drainP2P, 40); OF(struct UvmOpsUvmEvents, resumeP2P, 48);
-SZ(UvmGpuP2PCapsParams, 64); OF(UvmGpuP2PCapsParams, p2pLink, 16);
+SZ(UvmGpuP2PCapsParams, 72); OF(UvmGpuP2PCapsParams, p2pLink, 16);
 OF(UvmGpuP2PCapsParams, optimalNvlinkWriteCEs, 20); OF(UvmGpuP2PCapsParams, totalLinkLineRateMBps, 28);
 OF(UvmGpuP2PCapsParams, bar1DmaAddress, 32); OF(UvmGpuP2PCapsParams, bar1DmaSize, 48);
+OF(UvmGpuP2PCapsParams, bar1PcieAtomics, 64);
+_Static_assert(UVM_LINK_TYPE_PCIE_BAR1 == 2 && UVM_LINK_TYPE_NVLINK_1 == 3 && UVM_LINK_TYPE_C2C == 8,
+    "link types of RM 595");
 SZ(UvmGpuAccessCntrInfo, 72); OF(UvmGpuAccessCntrInfo, accessCounterMask, 48);
 OF(UvmGpuAccessCntrInfo, bufferAddress, 56); OF(UvmGpuAccessCntrInfo, bufferSize, 64);
 OF(UvmGpuAccessCntrInfo, accessCntrBufferHandle, 68);
@@ -138,7 +144,8 @@ main(void)
 	caps.flags |= UVM_CE_CAP_SUPPORTED | UVM_CE_CAP_SYSMEM | UVM_CE_CAP_P2P;
 	if (!UVM_CE_CAP_HAS(&caps, SUPPORTED) || UVM_CE_CAP_HAS(&caps, GRCE) ||
 	    !UVM_CE_CAP_HAS(&caps, SYSMEM) || !UVM_CE_CAP_HAS(&caps, P2P) ||
-	    UVM_CE_CAP_HAS(&caps, SECURE) || UVM_CE_CAP_SECURE != (1u << 8)) {
+	    UVM_CE_CAP_HAS(&caps, SECURE) || UVM_CE_CAP_SECURE != (1u << 8) ||
+	    UVM_CE_CAP_HAS(&caps, SCRUB) || UVM_CE_CAP_SCRUB != (1u << 9)) {
 		printf("FAIL: copy engine capability bits\n");
 		return (1);
 	}
