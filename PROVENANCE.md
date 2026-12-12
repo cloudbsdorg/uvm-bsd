@@ -279,3 +279,52 @@ opened. The human owner decides whether that is acceptable under the rule of the
 Tested on the GB10 (2026-11-25): module reloaded with `kldunload` / `kldload`, `cuda_vecadd` passes, vLLM with
 `nvidia/Qwen3.8-Flash-Next-FP4-Local` and MTP speculative decoding serves without the fault (three starts before the
 change faulted at this page). Not tested: a GPU with video memory, and MMU version 2 (unchanged).
+
+## 2026-12-12: driver 595.112.13 (branch `gb10-595`)
+
+NVIDIA's driver 595.112.13 changes structures that cross the two interfaces of this module. What changed here:
+
+- `sys/nvidia_uvm_rm.h` (RM interface): `UvmGpuChannelInstanceInfo` is 1128 bytes (`pRunlistPRIBaseRegister` at 1104
+  became `workSubmissionOffset`, a new `workSubmissionToken` at 1112, `smcEngineId` and `smcEngineVeIdOffset` moved
+  to 1116 and 1120); `UvmGpuP2PCapsParams` is 72 bytes (`bar1PcieAtomics[2]` at 64); `UvmPmaStatistics` is 96 bytes
+  (three localizable counts of two entries each appended); link type `PCIE_BAR1 = 2` moves the NVLINK values and
+  C2C up by one; copy engine capability bit 9 is `scrub`. No code of this module reads a changed field.
+- `sys/nvidia_uvm_ioctl.h` (user ABI): `UVM_FREE_PARAMS` has no `length` (16 bytes, `rmStatus` at 8);
+  `UVM_UNREGISTER_CHANNEL_PARAMS` has no `gpuUuid` (12 bytes, `rmStatus` at 8); `UVM_VALIDATE_VA_RANGE_PARAMS` keeps
+  its layout and is a structure of its own now. The request numbers are unchanged.
+- `sys/uvm_va_space.c`: `uvm_vas_free()` takes the first address only.
+- `tests/unit/rm_layout_test.c`, `abi_layout_test.c`, `rm_status_offset_test.c`, `tests/ioctl/uvm_ioctl_test.c`.
+
+Sources for the RM interface, all under `src/` of open-gpu-kernel-modules 595.112.13 and 580.178.04 (MIT), read as
+a `diff` between the two releases: `src/nvidia/interface/nv_uvm_types.h`, `src/nvidia/interface/nv_uvm_user_types.h`,
+`src/nvidia/inc/kernel/rmapi/nv_gpu_ops.h`, `src/nvidia/arch/nvalloc/unix/src/rm-gpu-ops.c` (the last two only gain
+access-bits functions this module does not call). Every size and offset that `tests/unit/rm_layout_test.c` asserts
+was also compiled against those 595 headers through the driver repository's prepared tree: only the three structures
+above differed.
+
+**Not a clean source: the two ioctl layouts.** No revision of the specification states them. They reached this
+change as two sentences in a work note (`~/ai/spark/DRIVER-595.md`: "`UVM_FREE_PARAMS` drops `length` (24 → 16
+bytes) …, `UVM_UNREGISTER_CHANNEL_PARAMS` drops `gpuUuid`"; "ioctl numbers unchanged; 595 only removes 9, 11, 18,
+19, 54, 55"), written on 2026-12-12 by an earlier Claude session that compared `uvm_ioctl.h` of the two releases.
+That file is under `kernel-open/nvidia-uvm/`, a forbidden path. The session that made this change did not open it.
+It used the two facts and nothing else from that note: field names and order are those this header already had.
+
+**Also not clean: the implementing session searched `kernel-open/`.** Before this change, while porting the driver
+repository (`nvidia-gb10-freebsd`) to 595, the same session ran `grep` over `kernel-open/nvidia/` and
+`kernel-open/common/inc/` of the 595 checkout and read the matching lines: the prototype and definition line of
+`libspdm_ecdsa_sign` (`libspdm_ec.c`, `cryptlib_ec.h`), the `rm_get_gpu_uuid` call sites and the vbios / firmware
+`seq_printf` lines of `nv-procfs.c`, `nv.c` and `nv-pci.c`, the `rm_*` prototypes of `kernel-open/common/inc/nv.h`,
+lines 100-122 of `nv-modeset-interface.h` (the `open_gpu` / `close_gpu` members), and the `DRM_NVIDIA_*` numbers
+0x17-0x1c of `kernel-open/nvidia-drm/nv_drm_common_ioctl.h`. It also listed the directory names of `kernel-open/`
+(`nvidia-uvm` among them). Nothing under `kernel-open/nvidia-uvm/` was opened, searched or listed, and nothing from
+the lines above was used here.
+
+**Our own decision: what `UVM_FREE` frees without a length.** The range that starts at `base`, whole; an address
+inside a range or in no range is `NV_ERR_INVALID_ADDRESS`. This follows from the layout alone (a first address is
+all the caller gives) and from how this module already keyed ranges; no description of NVIDIA's behaviour was read.
+
+The human owner accepted this way of working for the change on 2026-12-12 ("(a) is fine") and decides whether the
+result is acceptable under the rule of the earlier sections.
+
+Tested (2026-12-12): `sh tests/run_unit_tests.sh` passes; `nvidia-uvm.ko` builds against `/usr/src/sys` with base
+lld. Not tested yet: loading it beside a 595 `nvidia.ko`, the ioctl tests on hardware, CUDA.
