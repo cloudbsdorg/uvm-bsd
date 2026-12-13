@@ -21,7 +21,7 @@
 #define AL(t, n)	_Static_assert(_Alignof(t) == (n), #t " align")
 #define OF(t, f, n)	_Static_assert(offsetof(t, f) == (n), #t "." #f)
 
-SZ(UvmGpuInfo, 240); AL(UvmGpuInfo, 8);
+SZ(UvmGpuInfo, 288); AL(UvmGpuInfo, 8);
 OF(UvmGpuInfo, uuid, 64); OF(UvmGpuInfo, gpuArch, 80); OF(UvmGpuInfo, gpuImplementation, 84);
 OF(UvmGpuInfo, hostClass, 88); OF(UvmGpuInfo, ceClass, 92); OF(UvmGpuInfo, computeClass, 96);
 OF(UvmGpuInfo, gpuInTcc, 100); OF(UvmGpuInfo, subdeviceCount, 104); OF(UvmGpuInfo, virtMode, 108);
@@ -37,6 +37,10 @@ OF(UvmGpuInfo, egmPeerId, 201); OF(UvmGpuInfo, egmBaseAddr, 208);
 OF(UvmGpuInfo, nvswitchEgmMemoryWindowStart, 216); OF(UvmGpuInfo, atsSupport, 224);
 OF(UvmGpuInfo, nonPasidAtsSupport, 225); OF(UvmGpuInfo, cdmmEnabled, 226);
 OF(UvmGpuInfo, nvlDirectConnect, 227); OF(UvmGpuInfo, nvlDirectConnectMemoryWindowStart, 232);
+OF(UvmGpuInfo, gpuArchIsZeroFb, 240); OF(UvmGpuInfo, flaWindowForCpuMemNode, 248);
+OF(UvmGpuInfo, flaWindowForCpuMemNode.flaStart, 256); OF(UvmGpuInfo, flaWindowForCpuMemNode.flaSize, 264);
+OF(UvmGpuInfo, flaWindowForCpuMemNode.dmaAddrBase, 272);
+OF(UvmGpuInfo, flaWindowForCpuMemNode.bIdentityDmaMap, 280);
 
 SZ(UvmGpuCaps, 8); OF(UvmGpuCaps, numaNodeId, 4);
 SZ(UvmGpuAddressSpaceInfo, 48); OF(UvmGpuAddressSpaceInfo, atsEnabled, 8);
@@ -68,22 +72,23 @@ OF(UvmGpuChannelInfo, gpGetGpuVa, 104); OF(UvmGpuChannelInfo, workSubmissionOffs
 SZ(UvmGpuTsgAllocParams, 8); OF(UvmGpuTsgAllocParams, engineIndex, 4);
 SZ(UvmGpuChannelAllocParams, 12); OF(UvmGpuChannelAllocParams, gpPutLoc, 8);
 SZ(UvmGpuMemoryInfo, 56); OF(UvmGpuMemoryInfo, sysmem, 4); OF(UvmGpuMemoryInfo, egm, 5);
-OF(UvmGpuMemoryInfo, deviceDescendant, 6); OF(UvmGpuMemoryInfo, pageSize, 8);
+OF(UvmGpuMemoryInfo, fabricmem, 6); OF(UvmGpuMemoryInfo, deviceDescendant, 7); OF(UvmGpuMemoryInfo, pageSize, 8);
 OF(UvmGpuMemoryInfo, contig, 16); OF(UvmGpuMemoryInfo, physAddr, 24); OF(UvmGpuMemoryInfo, size, 32);
 OF(UvmGpuMemoryInfo, uuid, 40);
 SZ(UvmGpuChannelResourceInfo, 80); OF(UvmGpuChannelResourceInfo, resourceId, 8);
 OF(UvmGpuChannelResourceInfo, alignment, 16); OF(UvmGpuChannelResourceInfo, resourceInfo, 24);
-SZ(UvmGpuChannelInstanceInfo, 1128); OF(UvmGpuChannelInstanceInfo, sysmem, 8);
+SZ(UvmGpuChannelInstanceInfo, 1216); OF(UvmGpuChannelInstanceInfo, sysmem, 8);
 OF(UvmGpuChannelInstanceInfo, runlistId, 12); OF(UvmGpuChannelInstanceInfo, chId, 16);
 OF(UvmGpuChannelInstanceInfo, bInSubctx, 20); OF(UvmGpuChannelInstanceInfo, subctxId, 24);
 OF(UvmGpuChannelInstanceInfo, bTsgChannel, 28); OF(UvmGpuChannelInstanceInfo, tsgId, 32);
 OF(UvmGpuChannelInstanceInfo, tsgMaxSubctxCount, 36); OF(UvmGpuChannelInstanceInfo, resourceInfo, 40);
-OF(UvmGpuChannelInstanceInfo, resourceCount, 1080); OF(UvmGpuChannelInstanceInfo, channelEngineType, 1084);
-OF(UvmGpuChannelInstanceInfo, clearFaultedToken, 1088);
-OF(UvmGpuChannelInstanceInfo, pChramChannelRegister, 1096);
-OF(UvmGpuChannelInstanceInfo, workSubmissionOffset, 1104);
-OF(UvmGpuChannelInstanceInfo, workSubmissionToken, 1112);
-OF(UvmGpuChannelInstanceInfo, smcEngineId, 1116); OF(UvmGpuChannelInstanceInfo, smcEngineVeIdOffset, 1120);
+OF(UvmGpuChannelInstanceInfo, resourceCount, 1160); OF(UvmGpuChannelInstanceInfo, channelEngineType, 1164);
+OF(UvmGpuChannelInstanceInfo, clearFaultedToken, 1168);
+OF(UvmGpuChannelInstanceInfo, pChramChannelRegister, 1176);
+OF(UvmGpuChannelInstanceInfo, workSubmissionOffset, 1184);
+OF(UvmGpuChannelInstanceInfo, workSubmissionToken, 1192);
+OF(UvmGpuChannelInstanceInfo, pWorkSubmissionToken, 1200);
+OF(UvmGpuChannelInstanceInfo, smcEngineId, 1208); OF(UvmGpuChannelInstanceInfo, smcEngineVeIdOffset, 1212);
 SZ(UvmGpuChannelResourceBindParams, 16); OF(UvmGpuChannelResourceBindParams, resourceVa, 8);
 SZ(UvmGpuExternalMappingInfo, 72); OF(UvmGpuExternalMappingInfo, compressionType, 16);
 OF(UvmGpuExternalMappingInfo, pteBufferSize, 24); OF(UvmGpuExternalMappingInfo, mappingPageSize, 32);
@@ -109,7 +114,9 @@ OF(UvmPmaAllocationOptions, resultFlags, 48);
 SZ(UvmPmaStatistics, 96); OF(UvmPmaStatistics, numFreePages2mProtected, 40);
 OF(UvmPmaStatistics, numPages2mLocalizable, 48); OF(UvmPmaStatistics, numFreePages64kLocalizable, 64);
 OF(UvmPmaStatistics, numFreePages2mLocalizable, 80);
-SZ(UvmPlatformInfo, 2); OF(UvmPlatformInfo, confComputingEnabled, 1);
+SZ(UvmPlatformInfo, 5); OF(UvmPlatformInfo, nonAtsDevicePresent, 1);
+OF(UvmPlatformInfo, confComputingEnabled, 2); OF(UvmPlatformInfo, cdmmEnabled, 4);
+SZ(UvmGpuConfComputeCaps, 3);
 SZ(UvmGpuPlatformInfo, 24); OF(UvmGpuPlatformInfo, dma_addressable_start, 8);
 OF(UvmGpuPlatformInfo, dma_addressable_limit, 16);
 SZ(struct UvmOpsUvmEvents, 56); OF(struct UvmOpsUvmEvents, isrTopHalf, 32);
@@ -118,8 +125,9 @@ SZ(UvmGpuP2PCapsParams, 72); OF(UvmGpuP2PCapsParams, p2pLink, 16);
 OF(UvmGpuP2PCapsParams, optimalNvlinkWriteCEs, 20); OF(UvmGpuP2PCapsParams, totalLinkLineRateMBps, 28);
 OF(UvmGpuP2PCapsParams, bar1DmaAddress, 32); OF(UvmGpuP2PCapsParams, bar1DmaSize, 48);
 OF(UvmGpuP2PCapsParams, bar1PcieAtomics, 64);
-_Static_assert(UVM_LINK_TYPE_PCIE_BAR1 == 2 && UVM_LINK_TYPE_NVLINK_1 == 3 && UVM_LINK_TYPE_C2C == 8,
-    "link types of RM 595");
+_Static_assert(UVM_LINK_TYPE_PCIE_BAR1 == 2 && UVM_LINK_TYPE_NVLINK_1 == 3 &&
+    UVM_LINK_TYPE_NVLINK_6 == 8 && UVM_LINK_TYPE_C2C == 9,
+    "link types of RM 620");
 SZ(UvmGpuAccessCntrInfo, 72); OF(UvmGpuAccessCntrInfo, accessCounterMask, 48);
 OF(UvmGpuAccessCntrInfo, bufferAddress, 56); OF(UvmGpuAccessCntrInfo, bufferSize, 64);
 OF(UvmGpuAccessCntrInfo, accessCntrBufferHandle, 68);
