@@ -328,3 +328,37 @@ result is acceptable under the rule of the earlier sections.
 
 Tested (2026-12-12): `sh tests/run_unit_tests.sh` passes; `nvidia-uvm.ko` builds against `/usr/src/sys` with base
 lld. Not tested yet: loading it beside a 595 `nvidia.ko`, the ioctl tests on hardware, CUDA.
+
+## 2026-12-13: driver 620.85.02 (branch `gb10-620`, from `gb10-595`)
+
+NVIDIA's driver 620.85.02 changes structures of the RM interface again. What changed here:
+
+- `sys/nvidia_uvm_rm.h` (RM interface): `UvmGpuInfo` is 288 bytes (`gpuArchIsZeroFb` at 240, a
+  `flaWindowForCpuMemNode` structure at 248: `bSupported`, `flaStart` 256, `flaSize` 264, `dmaAddrBase` 272,
+  `bIdentityDmaMap` 280); `UvmGpuConfComputeCaps` is 3 bytes (`bmsaiEnabled`); `UvmGpuMemoryInfo` keeps 56 bytes but
+  gains `fabricmem` at 6, so `deviceDescendant` is at 7; `UVM_GPU_CHANNEL_MAX_RESOURCES` is 14, so
+  `UvmGpuChannelInstanceInfo` is 1216 bytes (`resourceCount` 1160 … `workSubmissionToken` 1192, a new
+  `pWorkSubmissionToken` pointer at 1200, `smcEngineId` 1208, `smcEngineVeIdOffset` 1212); `UvmPlatformInfo` is 5 bytes
+  (`atsSupported`, `nonAtsDevicePresent`, `confComputingEnabled`, `tdispEnabled`, `cdmmEnabled`); link type `NVLINK_6`
+  is 8 and `C2C` is 9. Code reads `deviceDescendant` and `confComputingEnabled` by name, so the moves need no code
+  change; the doorbell this module rings is `UvmGpuChannelInfo`'s, which 620 did not change.
+- `tests/unit/rm_layout_test.c`.
+
+Sources for the RM interface, under `src/` of open-gpu-kernel-modules 620.85.02 and 595.112.13 (MIT), read as a
+`diff`: `src/nvidia/interface/nv_uvm_types.h` and `src/nvidia/interface/nv_uvm_user_types.h` (the latter only gains
+the access-bits enum, moved from `nv_uvm_types.h`). Every size and offset above was compiled and printed with a small
+program against those headers of both releases (`offsetof`); the 595 values equal the ones this file already had.
+
+**Not clean: the implementing session read a forbidden file.** While surveying the release (before working on this
+module), the session ran `diff -u` of `kernel-open/nvidia-uvm/uvm_ioctl.h` between 595.112.13 and 620.85.02 and read
+the output: 620 removes the range-group requests (23, 24, 31, 40, 41, 53) and adds requests 81-85
+(`UVM_QUERY_RESIDENCY`, `UVM_IS_DMA_BUF_IMPORT_SUPPORTED`, `UVM_IMPORT_DMA_BUF`, `UVM_MAP_DMA_BUF`,
+`UVM_UNMAP_DMA_BUF`) with their parameter structures; the requests that stay are unchanged. It also ran a `diff` of
+`kernel-open/nvidia-uvm/uvm_linux_ioctl.h` and `kernel-open/common/inc/nv_uvm_interface.h` (both showed no change),
+and read lines 85-151 of `kernel-open/common/inc/nv-firmware.h` for the driver repository's firmware work. Request
+82 was written into this module from that diff and then **removed again before commit**: nothing from the
+`uvm_ioctl.h` diff is in this change. The user ABI here is the one `gb10-595` has. If CUDA 620 needs request 82 or the
+range-group requests to be gone, that is for the owner to decide, from a clean description.
+
+Tested (2026-12-13): `make test` passes (unit and amd64 cross check); `nvidia-uvm.ko` builds against `/usr/src/sys`
+with base lld. Not tested yet: loading it beside a 620 `nvidia.ko`, the ioctl tests on hardware, CUDA.
